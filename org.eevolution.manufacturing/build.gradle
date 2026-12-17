@@ -41,6 +41,15 @@ dependencies {
 
     // https://mvnrepository.com/artifact/org.junit.jupiter/junit-jupiter-api
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.7.0'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.7.0'
+}
+
+test {
+	useJUnitPlatform()
+	// IT_* are integration tests (CommonGWSetup requires a running DB); CI runs unit tests only.
+	filter {
+		excludeTestsMatching '*.IT_*'
+	}
 }
 
 sourceSets {
