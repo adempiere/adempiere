@@ -141,9 +141,5 @@ signing {
 
 
 test {
-	useJUnitPlatform()
-	// IT_* integration tests require a running DB; CI runs unit tests only.
-	filter {
-		excludeTestsMatching '*.IT_*'
-	}
+	enabled = false // support-code module: src/test/java holds test utilities (CommonGWSetup etc.), not unit tests
 }
