@@ -124,3 +124,12 @@ signing {
 	useInMemoryPgpKeys(signingKey, signingPassword)
 	sign publishing.publications.mavenJava
 }
+
+
+test {
+	useJUnitPlatform()
+	// IT_* integration tests require a running DB; CI runs unit tests only.
+	filter {
+		excludeTestsMatching '*.IT_*'
+	}
+}
