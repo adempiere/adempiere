@@ -30,7 +30,14 @@ create table if not exists i_deps_saved_ddl (
     primary key (src_nsp_name, src_rel_name, dep_nsp_name, dep_rel_name, ddl_order)
 );
 
-grant select, insert, update, delete, truncate on i_deps_saved_ddl to public;
+-- #4544/#4541 (security): the saved-DDL queue holds arbitrary SQL that
+-- deps_restore_dependencies() executes with the caller's privileges when dry_run=false.
+-- Granting full DML (including TRUNCATE) to PUBLIC lets any database user inject
+-- statements that a privileged caller (admin running a migration) later executes --
+-- a confused-deputy privilege escalation. Restrict the queue to its owner (the
+-- migration/admin role); the functions remain SECURITY INVOKER, so non-admin callers
+-- can no longer read or write the queue.
+revoke all on i_deps_saved_ddl from public;
 
 create or replace function deps_save_and_drop_dependencies(
   p_src_nsp_name name,
@@ -667,3 +674,9 @@ begin
 end;
 $$
 language plpgsql;
+
+-- #4544/#4541 (security): PostgreSQL grants EXECUTE to PUBLIC by default on new
+-- functions; CREATE OR REPLACE preserves existing ACLs, so revoke explicitly to keep
+-- these migration functions owner-only (admin/migration role).
+revoke execute on function deps_save_and_drop_dependencies(name, name, jsonb) from public;
+revoke execute on function deps_restore_dependencies(name, name, jsonb) from public;
