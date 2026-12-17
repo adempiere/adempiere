@@ -352,6 +352,15 @@ public class AdempiereWebUI extends Window implements EventListener, IWebClient
 		HttpServletRequest httpRequest = (HttpServletRequest) Executions.getCurrent().getNativeRequest();
 		//Get current session
 		HttpSession httpSession = httpRequest.getSession(false);
+		// #4513: close session state BEFORE clearing the thread context. The
+		// SessionManager cleanup resolves the application through the authenticated
+		// context (Env.getCtx()); clearing first loses #AD_Session_ID and leaves
+		// stale AD_Session rows behind (duplicated sessions).
+		SessionManager.clearSession(httpSession.getId());
+		SessionManager.removeExecutionCarryOver(httpSession.getId());
+		SessionManager.removeDestop(httpSession.getId());
+		SessionManager.removeUserAuthentication(httpSession.getId());
+		SessionManager.removeApplication(httpSession.getId());
 		// save context for re-login
 		Env.getCtx().clear();
 		Properties context = new Properties();
@@ -359,11 +368,6 @@ public class AdempiereWebUI extends Window implements EventListener, IWebClient
 		Env.setCtx(context);
 		Env.setContext(Env.getCtx(), SessionContextListener.SERVLET_SESSION_ID, httpSession.getId());
 		langSession = Env.getContext(Env.getCtx(), Env.LANGUAGE);
-		SessionManager.clearSession(httpSession.getId());
-		SessionManager.removeExecutionCarryOver(httpSession.getId());
-		SessionManager.removeDestop(httpSession.getId());
-		SessionManager.removeUserAuthentication(httpSession.getId());
-		SessionManager.removeApplication(httpSession.getId());
 		Executions.sendRedirect("index.zul");
     }
 

@@ -148,7 +148,9 @@ public class SessionManager {
     }
 
     public static void cleanSessionBackground(String sessionId) {
-        Optional.ofNullable(getApplication()).ifPresent(application -> {
+        // #4513: resolve the application by session id, not thread-bound — the
+        // expiration/scavenger thread may carry another session's context.
+        Optional.ofNullable(getApplication(sessionId)).ifPresent(application -> {
             Keylistener keyListenerApplication = application.getKeylistener();
             //stop key listener
             if (keyListenerApplication != null) {

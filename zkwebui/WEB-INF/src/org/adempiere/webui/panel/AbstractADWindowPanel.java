@@ -299,11 +299,30 @@ public abstract class AbstractADWindowPanel extends AbstractUIPart implements To
 			checkad_user_id = (Integer)currSess.getAttribute("Check_AD_User_ID");
 		if (checkad_user_id!=Env.getAD_User_ID(ctx))
 		{
+			// Extended diagnostics (#3684/#4253 root-cause investigation): correlate each
+			// occurrence with JSESSIONID/desktop/IP/User-Agent/thread so production logs
+			// can classify the trigger (login race, session timeout, duplicated cookies,
+			// proxy caching) instead of guessing. Same field set as the PL-branch guard
+			// (commit 2084aec68b) for cross-branch comparison. Master behavior preserved:
+			// ApplicationException to the user + SEVERE log.
+			Object nativeSess = (currSess == null) ? null : currSess.getNativeSession();
+			String diagJSession = (nativeSess instanceof javax.servlet.http.HttpSession)
+					? ((javax.servlet.http.HttpSession) nativeSess).getId() : "n/a";
+			String diagUA = Executions.getCurrent().getUserAgent();
+			if (diagUA != null && diagUA.length() > 120)
+				diagUA = diagUA.substring(0, 120);
 			String msg = "Timestamp=" + new Date() 
 					+ ", Bug 2832968 SessionUser="
 					+ checkad_user_id
 					+ ", ContextUser="
 					+ Env.getAD_User_ID(ctx)
+					+ ", AttrNull=" + (currSess == null || currSess.getAttribute("Check_AD_User_ID") == null)
+					+ ", JSession=" + diagJSession
+					+ ", Desktop=" + Executions.getCurrent().getDesktop().getId()
+					+ ", IP=" + Executions.getCurrent().getRemoteAddr()
+					+ ", XFF=" + Executions.getCurrent().getHeader("X-Forwarded-For")
+					+ ", UA=" + diagUA
+					+ ", Thread=" + Thread.currentThread().getName()
 					+ ".  Please report conditions to your system administrator or in sf tracker 2832968";
 			ApplicationException ex = new ApplicationException(msg);
 			logger.log(Level.SEVERE, msg, ex);
