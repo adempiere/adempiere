@@ -40,7 +40,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-package: 'jdk'
-          java-version: 11
+          java-version: 17
           architecture: x64
 
       - name: Build with Gradle
