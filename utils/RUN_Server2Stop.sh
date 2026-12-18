@@ -39,7 +39,13 @@ then
         echo "Jetty Base directory : ${JETTY_BASE}"
         if test -f "$JETTY_BASE/jetty.pid"
           then
-            $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar stop.port=7777 stop.key=$ADEMPIERE_KEYSTOREPASS --stop
+            if ls $JETTY_HOME/modules/*.mod >/dev/null 2>&1; then
+              # Jetty 12: no remote stop listener (stop.port/stop.key were removed);
+              # stop the server via its PID file
+              kill $(cat $JETTY_BASE/jetty.pid) 2>/dev/null
+            else
+              $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar stop.port=7777 stop.key=$ADEMPIERE_KEYSTOREPASS --stop
+            fi
             rm $JETTY_BASE/jetty.pid
         fi
     fi

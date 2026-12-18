@@ -53,6 +53,15 @@ IF EXIST %WILDFLY_HOME%\login-modules.configured (
 @Set NOPAUSE=Yes
 @Set JAVA_OPTS=-server %ADEMPIERE_JAVA_OPTIONS% %SECURE% -Dorg.adempiere.server.embedded=true
 @Echo Start Adempiere Apps Server %ADEMPIERE_HOME% (%ADEMPIERE_DB_NAME%)
+@if not exist "%JETTY_HOME%\modules\*.mod" @GOTO JETTY10
+@Rem Jetty 12 (EE8): --add-modules is a configuration command (exits after writing start.d);
+@Rem the server is started by a second, command-less invocation. Module names differ from
+@Rem Jetty 10 (deploy->ee8-deploy, jsp->ee8-jsp, jndi->jndi+plus, gzip->compression-gzip).
+@Call %JAVA_HOME%/bin/java %JAVA_OPTS% -jar %JETTY_HOME%/start.jar jetty.base=%ADEMPIERE_HOME%/jetty --create-start-d --add-modules=server,ext,ee8-deploy,jndi,plus,ee8-jsp,threadpool,http,ssl,https,compression-gzip
+@Call START %JAVA_HOME%/bin/java %JAVA_OPTS% -jar %JETTY_HOME%/start.jar jetty.base=%JETTY_BASE% jetty.http.port=%ADEMPIERE_WEB_PORT% jetty.ssl.port=%ADEMPIERE_SSL_PORT% jetty.sslContext.keyStorePath=../keystore/myKeystore jetty.sslContext.keyStorePassword=%ADEMPIERE_KEYSTOREPASS% jetty.server.stopAtShutdown=true %JETTY_BASE%/jetty-ds.xml
+@Echo Done Adempiere Apps Server %ADEMPIERE_HOME% (%ADEMPIERE_DB_NAME%)
+@GOTO END
+:JETTY10
 @Call %JAVA_HOME%/bin/java %JAVA_OPTS% -jar %JETTY_HOME%/start.jar jetty.base=%ADEMPIERE_HOME%/jetty --create-start-d --add-modules=server,ext,deploy,jndi,jsp,threadpool,http,ssl,https,gzip jetty.http.port=%ADEMPIERE_WEB_PORT% jetty.ssl.port=%ADEMPIERE_SSL_PORT% jetty.sslContext.keyStorePath=../keystore/myKeystore jetty.sslContext.keyStorePassword=%ADEMPIERE_KEYSTOREPASS% jetty.server.stopAtShutdown=true %JETTY_BASE%/jetty-ds.xml
 @Call START %JAVA_HOME%/bin/java %JAVA_OPTS% -jar %JETTY_HOME%/start.jar jetty.base=%JETTY_BASE% stop.port=7777 stop.key=%ADEMPIERE_KEYSTOREPASS% %JETTY_BASE%/jetty-ds.xml &
 @Echo Done Adempiere Apps Server %ADEMPIERE_HOME% (%ADEMPIERE_DB_NAME%)

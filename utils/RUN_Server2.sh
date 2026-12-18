@@ -80,10 +80,22 @@ if [ $ADEMPIERE_APPS_TYPE = "jetty" ]; then
           echo "ADempiere Server $ADEMPIERE_APPS_TYPE starting ..."
           echo "Jetty Home directory : ${JETTY_HOME}"
           echo "Jetty Base directory : ${JETTY_BASE}"
-          $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar jetty.base=$JETTY_BASE --create-start-d --add-modules=server,ext,deploy,jndi,jsp,threadpool,http,ssl,https,gzip \
-                 jetty.http.port=$ADEMPIERE_WEB_PORT jetty.ssl.port=$ADEMPIERE_SSL_PORT jetty.sslContext.keyStorePath=$ADEMPIERE_HOME/keystore/myKeystore jetty.sslContext.keyStorePassword=$ADEMPIERE_KEYSTOREPASS jetty.server.stopAtShutdown=true $JETTY_BASE/jetty-ds.xml >./nohup.out 2>./nohup.err
-          $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar jetty.base=$JETTY_BASE stop.port=7777 stop.key=$ADEMPIERE_KEYSTOREPASS $JETTY_BASE/jetty-ds.xml >./nohup.out 2>./nohup.err &
-          echo $! > $JETTY_BASE/jetty.pid
+          if ls $JETTY_HOME/modules/*.mod >/dev/null 2>&1; then
+            # Jetty 12 (EE8): module names changed (deploy->ee8-deploy, jsp->ee8-jsp,
+            # jndi->jndi+plus, gzip->compression-gzip) and --add-modules is a configuration
+            # command that exits after writing start.d; the server is started by a second,
+            # command-less invocation. Remote stop (stop.port/stop.key) no longer exists in
+            # Jetty 12 - stop it via the PID file (see RUN_Server2Stop.sh).
+            $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar jetty.base=$JETTY_BASE --create-start-d --add-modules=server,ext,ee8-deploy,jndi,plus,ee8-jsp,threadpool,http,ssl,https,compression-gzip >./nohup.out 2>./nohup.err
+            $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar jetty.base=$JETTY_BASE jetty.http.port=$ADEMPIERE_WEB_PORT jetty.ssl.port=$ADEMPIERE_SSL_PORT jetty.sslContext.keyStorePath=$ADEMPIERE_HOME/keystore/myKeystore jetty.sslContext.keyStorePassword=$ADEMPIERE_KEYSTOREPASS jetty.server.stopAtShutdown=true $JETTY_BASE/jetty-ds.xml >./nohup.out 2>./nohup.err &
+            echo $! > $JETTY_BASE/jetty.pid
+          else
+            # Jetty 10 and earlier: original module set, single invocation
+            $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar jetty.base=$JETTY_BASE --create-start-d --add-modules=server,ext,deploy,jndi,jsp,threadpool,http,ssl,https,gzip \
+                   jetty.http.port=$ADEMPIERE_WEB_PORT jetty.ssl.port=$ADEMPIERE_SSL_PORT jetty.sslContext.keyStorePath=$ADEMPIERE_HOME/keystore/myKeystore jetty.sslContext.keyStorePassword=$ADEMPIERE_KEYSTOREPASS jetty.server.stopAtShutdown=true $JETTY_BASE/jetty-ds.xml >./nohup.out 2>./nohup.err
+            $JAVA_HOME/bin/java $JAVA_OPTS -jar $JETTY_HOME/start.jar jetty.base=$JETTY_BASE stop.port=7777 stop.key=$ADEMPIERE_KEYSTOREPASS $JETTY_BASE/jetty-ds.xml >./nohup.out 2>./nohup.err &
+            echo $! > $JETTY_BASE/jetty.pid
+          fi
         fi
     fi
 fi
