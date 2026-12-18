@@ -102,28 +102,28 @@ public final class MRole extends X_AD_Role
 		int AD_User_ID = Env.getContextAsInt(ctx, "#AD_User_ID");
 //		if (!Ini.isClient())	//	none for Server
 //			AD_User_ID = 0;
-		MRole defaultRole = getDefaultRole(); 
+		MRole defaultRole = getDefaultRole(ctx); 
 		if (reload || defaultRole == null)
 		{
 			defaultRole = get (ctx, AD_Role_ID, AD_User_ID, reload);
-			setDefaultRole(defaultRole);
+			setDefaultRole(ctx, defaultRole);
 		}
 		else if (defaultRole.getAD_Role_ID() != AD_Role_ID
 			|| defaultRole.getAD_User_ID() != AD_User_ID)
 		{
 			defaultRole = get (ctx, AD_Role_ID, AD_User_ID, reload);
-			setDefaultRole(defaultRole);
+			setDefaultRole(ctx, defaultRole);
 		}
 		return defaultRole;
 	}	//	getDefault
 	
-	private static void setDefaultRole(MRole defaultRole) {
-		Env.getCtx().remove(ROLE_KEY);
-		Env.getCtx().put(ROLE_KEY, defaultRole);
+	private static void setDefaultRole(Properties ctx, MRole defaultRole) {
+		ctx.remove(ROLE_KEY);
+		ctx.put(ROLE_KEY, defaultRole);
 	}
 
-	private static MRole getDefaultRole() {
-		return (MRole) Env.getCtx().get(ROLE_KEY);
+	private static MRole getDefaultRole(Properties ctx) {
+		return (MRole) ctx.get(ROLE_KEY);
 	}
 
 	/**
@@ -355,9 +355,9 @@ public final class MRole extends X_AD_Role
 			updateAccessRecords();
 		
 		//	Default Role changed
-		if (getDefaultRole() != null 
-			&& getDefaultRole().get_ID() == get_ID())
-			setDefaultRole(this);
+		if (getDefaultRole(getCtx()) != null 
+			&& getDefaultRole(getCtx()).get_ID() == get_ID())
+			setDefaultRole(getCtx(), this);
 		return success;
 	}	//	afterSave
 	
