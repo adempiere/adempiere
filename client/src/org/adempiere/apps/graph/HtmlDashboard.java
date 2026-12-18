@@ -145,6 +145,9 @@ public class HtmlDashboard extends JPanel implements MouseListener,
 				{
 					for (final MDashboardContent dp : MDashboardContent.getForSession())
 					{
+						// #4315: enforce the role's dashboard access, like the ZK desktop does
+						if (Boolean.FALSE.equals(MRole.getDefault().getDashboardAccess(dp.getPA_DashboardContent_ID())))
+							continue;
 						if (!Util.isEmpty(dp.getZulFilePath(), true))
 							continue;
 						//
