@@ -1202,21 +1202,7 @@ class Restriction  implements Serializable
 		//
 		StringBuffer sb = new StringBuffer();
 		if (tableName != null && tableName.length() > 0)
-		{
-			//	Assumes - REPLACE(INITCAP(variable),'s','X') or UPPER(variable)
-			int pos = ColumnName.lastIndexOf('(')+1;	//	including (
-			int end = ColumnName.indexOf(')');
-			// Column name is already qualified
-			if (ColumnName.contains(tableName + "."))
-				sb.append(ColumnName);
-			//	We have a Function in the ColumnName
-			else if (pos != -1 && end != -1)
-				sb.append(ColumnName.substring(0, pos))
-					.append(tableName).append(".").append(ColumnName.substring(pos, end))
-					.append(ColumnName.substring(end));
-			else
-				sb.append(tableName).append(".").append(ColumnName);
-		}
+			sb.append(qualifyColumnName(ColumnName, tableName));
 		else
 			sb.append(ColumnName);
 		
@@ -1258,6 +1244,86 @@ class Restriction  implements Serializable
 		}
 		return sb.toString();
 	}	//	getSQL
+
+	/**
+	 * Qualify unqualified column references in a ColumnName expression.
+	 * @param columnName column name or SQL expression
+	 * @param tableName table name to qualify with
+	 * @return qualified expression
+	 */
+	private static String qualifyColumnName (String columnName, String tableName)
+	{
+		StringBuilder sb = new StringBuilder(columnName.length() + 16);
+		int len = columnName.length();
+		for (int i = 0; i < len; )
+		{
+			char c = columnName.charAt(i);
+			if (c == '\'')
+			{
+				int j = i + 1;
+				while (j < len)
+				{
+					if (columnName.charAt(j) == '\'')
+					{
+						if (j + 1 < len && columnName.charAt(j + 1) == '\'')
+						{
+							j += 2;
+							continue;
+						}
+						j++;
+						break;
+					}
+					j++;
+				}
+				sb.append(columnName, i, j);
+				i = j;
+				continue;
+			}
+			if (Character.isLetter(c) || c == '_')
+			{
+				int j = i + 1;
+				while (j < len && (Character.isLetterOrDigit(columnName.charAt(j))
+						|| columnName.charAt(j) == '_' || columnName.charAt(j) == '$'))
+					j++;
+				String token = columnName.substring(i, j);
+				int k = j;
+				while (k < len && Character.isWhitespace(columnName.charAt(k)))
+					k++;
+				char prev = i > 0 ? columnName.charAt(i - 1) : '\0';
+				char next = k < len ? columnName.charAt(k) : '\0';
+				boolean qualified = prev == '.'
+						|| (i > 1 && columnName.charAt(i - 1) == ':' && columnName.charAt(i - 2) == ':');
+				boolean functionOrQualifier = next == '(' || next == '.';
+				if (qualified || functionOrQualifier || isSqlKeyword(token))
+					sb.append(token);
+				else
+					sb.append(tableName).append('.').append(token);
+				i = j;
+				continue;
+			}
+			sb.append(c);
+			i++;
+		}
+		return sb.toString();
+	}
+
+	private static boolean isSqlKeyword (String token)
+	{
+		switch (token.toUpperCase())
+		{
+			case "ALL": case "AND": case "ANY": case "AS": case "ASC":
+			case "BETWEEN": case "CASE": case "CURRENT_DATE": case "CURRENT_TIME":
+			case "CURRENT_TIMESTAMP": case "DESC": case "DISTINCT": case "ELSE":
+			case "END": case "ESCAPE": case "EXISTS": case "FALSE": case "FROM":
+			case "ILIKE": case "IN": case "INTERVAL": case "IS": case "LIKE":
+			case "LOCALTIME": case "LOCALTIMESTAMP": case "NOT": case "NULL":
+			case "OR": case "SELECT": case "SIMILAR": case "SOME": case "THEN":
+			case "TO": case "TRUE": case "UNION": case "WHEN": case "WHERE":
+				return true;
+			default:
+				return false;
+		}
+	}
 
 	/**
 	 * 	Get String Representation
