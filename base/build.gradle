@@ -84,6 +84,12 @@ dependencies {
 
 	//  Local
 	api project(path: ':tools')
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.7.0'
+}
+
+test {
+	useJUnitPlatform()
 }
 
 configurations.all {
@@ -97,6 +103,7 @@ sourceSets {
 	main {
 		java {
 			srcDirs = ['src']
+			exclude 'test/**'
 		}
 	}
 }
