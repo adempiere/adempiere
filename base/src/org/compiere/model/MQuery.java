@@ -21,7 +21,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.logging.Level;
 
@@ -1202,21 +1204,7 @@ class Restriction  implements Serializable
 		//
 		StringBuffer sb = new StringBuffer();
 		if (tableName != null && tableName.length() > 0)
-		{
-			//	Assumes - REPLACE(INITCAP(variable),'s','X') or UPPER(variable)
-			int pos = ColumnName.lastIndexOf('(')+1;	//	including (
-			int end = ColumnName.indexOf(')');
-			// Column name is already qualified
-			if (ColumnName.contains(tableName + "."))
-				sb.append(ColumnName);
-			//	We have a Function in the ColumnName
-			else if (pos != -1 && end != -1)
-				sb.append(ColumnName.substring(0, pos))
-					.append(tableName).append(".").append(ColumnName.substring(pos, end))
-					.append(ColumnName.substring(end));
-			else
-				sb.append(tableName).append(".").append(ColumnName);
-		}
+			sb.append(qualifyColumnName(ColumnName, tableName));
 		else
 			sb.append(ColumnName);
 		
@@ -1258,6 +1246,509 @@ class Restriction  implements Serializable
 		}
 		return sb.toString();
 	}	//	getSQL
+
+	/**
+	 * Qualify unqualified column references in a ColumnName expression.
+	 * @param columnName column name or SQL expression
+	 * @param tableName table name to qualify with
+	 * @return qualified expression
+	 */
+	private static String qualifyColumnName (String columnName, String tableName)
+	{
+		StringBuilder sb = new StringBuilder(columnName.length() + 16);
+		int len = columnName.length();
+		ArrayDeque<Integer> castDepths = new ArrayDeque<>();
+		ArrayDeque<Integer> castTypeDepths = new ArrayDeque<>();
+		int parenDepth = 0;
+		String pendingFunction = null;
+		int extractFieldDepth = -1;
+		boolean expectExtractField = false;
+		boolean expectCollationName = false;
+		int atTimeZoneState = 0;
+		for (int i = 0; i < len; )
+		{
+			char c = columnName.charAt(i);
+			if (c == '/' && i + 1 < len && columnName.charAt(i + 1) == '*')
+			{
+				int j = scanBlockComment(columnName, i);
+				sb.append(columnName, i, j);
+				i = j;
+				continue;
+			}
+			if (c == '-' && i + 1 < len && columnName.charAt(i + 1) == '-')
+			{
+				int j = i + 2;
+				while (j < len && columnName.charAt(j) != '\n' && columnName.charAt(j) != '\r')
+					j++;
+				sb.append(columnName, i, j);
+				i = j;
+				continue;
+			}
+			if (c == '\'' || c == '"')
+			{
+				int j = scanQuoted(columnName, i, c);
+				if (c == '"')
+				{
+					int k = skipWhitespaceAndComments(columnName, j);
+					char next = k < len ? columnName.charAt(k) : '\0';
+					boolean preserveName = expectCollationName || atTimeZoneState == 3;
+					if (!hasQualifierBefore(columnName, i) && next != '.' && next != '('
+							&& castTypeDepths.isEmpty() && !preserveName)
+						sb.append(tableName).append('.');
+				}
+				expectCollationName = false;
+				atTimeZoneState = 0;
+				sb.append(columnName, i, j);
+				i = j;
+				continue;
+			}
+			if (c == ':' && i + 1 < len && columnName.charAt(i + 1) == ':')
+			{
+				sb.append("::");
+				i = appendCastType(columnName, i + 2, sb);
+				continue;
+			}
+			if (c == '(')
+			{
+				expectCollationName = false;
+				atTimeZoneState = 0;
+				parenDepth++;
+				if ("CAST".equals(pendingFunction))
+					castDepths.push(parenDepth);
+				else if ("EXTRACT".equals(pendingFunction))
+				{
+					extractFieldDepth = parenDepth;
+					expectExtractField = true;
+				}
+				pendingFunction = null;
+				sb.append(c);
+				i++;
+				continue;
+			}
+			if (c == ')')
+			{
+				expectCollationName = false;
+				atTimeZoneState = 0;
+				if (!castDepths.isEmpty() && castDepths.peek() == parenDepth)
+					castDepths.pop();
+				if (!castTypeDepths.isEmpty() && castTypeDepths.peek() == parenDepth)
+					castTypeDepths.pop();
+				if (extractFieldDepth == parenDepth)
+				{
+					extractFieldDepth = -1;
+					expectExtractField = false;
+				}
+				parenDepth--;
+				sb.append(c);
+				i++;
+				continue;
+			}
+			if (Character.isDigit(c))
+			{
+				expectCollationName = false;
+				atTimeZoneState = 0;
+				int j = consumeNumber(columnName, i);
+				sb.append(columnName, i, j);
+				i = j;
+				continue;
+			}
+			if (Character.isLetter(c) || c == '_')
+			{
+				int j = i + 1;
+				while (j < len && (Character.isLetterOrDigit(columnName.charAt(j))
+						|| columnName.charAt(j) == '_' || columnName.charAt(j) == '$'))
+					j++;
+				String token = columnName.substring(i, j);
+				if ("SELECT".equalsIgnoreCase(token))
+					return columnName;
+				boolean qualifiedBefore = hasQualifierBefore(columnName, i);
+				boolean atTimeZoneKeyword = false;
+				if (atTimeZoneState == 1 && "TIME".equalsIgnoreCase(token))
+				{
+					atTimeZoneKeyword = true;
+					atTimeZoneState = 2;
+				}
+				else if (atTimeZoneState == 2 && "ZONE".equalsIgnoreCase(token))
+				{
+					atTimeZoneKeyword = true;
+					atTimeZoneState = 3;
+				}
+				else if (atTimeZoneState == 3)
+				{
+					atTimeZoneKeyword = true;
+					atTimeZoneState = 0;
+				}
+				else if (atTimeZoneState != 0)
+					atTimeZoneState = 0;
+				boolean collateKeyword = !qualifiedBefore && "COLLATE".equalsIgnoreCase(token);
+				boolean collationName = expectCollationName;
+				expectCollationName = false;
+				boolean atKeyword = !qualifiedBefore && "AT".equalsIgnoreCase(token) && atTimeZoneState == 0;
+				if (collateKeyword)
+					expectCollationName = true;
+				if (atKeyword)
+					atTimeZoneState = 1;
+				int k = skipWhitespaceAndComments(columnName, j);
+				char next = k < len ? columnName.charAt(k) : '\0';
+				boolean preserve = atTimeZoneKeyword
+						|| atKeyword
+						|| collateKeyword
+						|| collationName
+						|| qualifiedBefore
+						|| next == '(' || next == '.'
+						|| !castTypeDepths.isEmpty()
+						|| isSqlKeyword(token)
+						|| (next == '\'' && isTypedLiteralIntroducer(token));
+				if (extractFieldDepth == parenDepth && expectExtractField)
+				{
+					preserve = true;
+					expectExtractField = false;
+				}
+				if ("AS".equalsIgnoreCase(token) && !castDepths.isEmpty() && parenDepth == castDepths.peek())
+					castTypeDepths.push(parenDepth);
+				if (preserve)
+					sb.append(token);
+				else
+					sb.append(tableName).append('.').append(token);
+				if (next == '(' && ("CAST".equalsIgnoreCase(token) || "EXTRACT".equalsIgnoreCase(token)))
+					pendingFunction = token.toUpperCase(Locale.ROOT);
+				i = j;
+				continue;
+			}
+			if (!Character.isWhitespace(c))
+			{
+				pendingFunction = null;
+				expectCollationName = false;
+				atTimeZoneState = 0;
+			}
+			sb.append(c);
+			i++;
+		}
+		return sb.toString();
+	}
+
+	private static int appendCastType (String text, int start, StringBuilder sb)
+	{
+		int end = scanCastTypeEnd(text, start);
+		sb.append(text, start, end);
+		return end;
+	}
+
+	private static int scanCastTypeEnd (String text, int start)
+	{
+		int len = text.length();
+		int i = skipWhitespaceAndComments(text, start);
+		if (i >= len)
+			return i;
+		int typeEnd = scanTypeIdentifierEnd(text, i);
+		if (typeEnd == i)
+			return start;
+		i = typeEnd;
+		while (i < len)
+		{
+			int k = skipWhitespaceAndComments(text, i);
+			if (k >= len)
+				return i;
+			char next = text.charAt(k);
+			if (next == '.')
+			{
+				int nextStart = skipWhitespaceAndComments(text, k + 1);
+				int nextEnd = scanTypeIdentifierEnd(text, nextStart);
+				if (nextEnd == nextStart)
+					return i;
+				i = nextEnd;
+				continue;
+			}
+			if (next == '(')
+			{
+				i = scanTypeModifierEnd(text, k);
+				continue;
+			}
+			if (next == '[')
+			{
+				i = scanTypeArrayEnd(text, k);
+				continue;
+			}
+			if (next == '"' || Character.isLetter(next) || next == '_')
+			{
+				int wordEnd = scanTypeIdentifierEnd(text, k);
+				String word = text.substring(k, wordEnd);
+				if (word.startsWith("\"") && word.endsWith("\"") && word.length() >= 2)
+					word = word.substring(1, word.length() - 1);
+				if (!isCastTypeContinuation(word))
+					return i;
+				i = wordEnd;
+				continue;
+			}
+			return i;
+		}
+		return i;
+	}
+
+	private static int scanTypeIdentifierEnd (String text, int start)
+	{
+		int len = text.length();
+		if (start >= len)
+			return start;
+		char first = text.charAt(start);
+		if (first == '"')
+			return scanQuoted(text, start, '"');
+		if (!Character.isLetter(first) && first != '_')
+			return start;
+		int j = start + 1;
+		while (j < len && (Character.isLetterOrDigit(text.charAt(j))
+				|| text.charAt(j) == '_' || text.charAt(j) == '$'))
+			j++;
+		return j;
+	}
+
+	private static int scanTypeModifierEnd (String text, int start)
+	{
+		int len = text.length();
+		int depth = 0;
+		int i = start;
+		while (i < len)
+		{
+			char c = text.charAt(i);
+			if (c == '/' && i + 1 < len && text.charAt(i + 1) == '*')
+			{
+				i = scanBlockComment(text, i);
+				continue;
+			}
+			if (c == '-' && i + 1 < len && text.charAt(i + 1) == '-')
+			{
+				i += 2;
+				while (i < len && text.charAt(i) != '\n' && text.charAt(i) != '\r')
+					i++;
+				continue;
+			}
+			if (c == '(')
+				depth++;
+			else if (c == ')')
+			{
+				depth--;
+				if (depth == 0)
+					return i + 1;
+			}
+			i++;
+		}
+		return i;
+	}
+
+	private static int scanTypeArrayEnd (String text, int start)
+	{
+		int len = text.length();
+		int i = start + 1;
+		while (i < len && text.charAt(i) != ']')
+			i++;
+		return i < len ? i + 1 : i;
+	}
+
+	private static int scanBlockComment (String text, int start)
+	{
+		int len = text.length();
+		int depth = 1;
+		int i = start + 2;
+		while (i < len && depth > 0)
+		{
+			if (i + 1 < len && text.charAt(i) == '/' && text.charAt(i + 1) == '*')
+			{
+				depth++;
+				i += 2;
+			}
+			else if (i + 1 < len && text.charAt(i) == '*' && text.charAt(i + 1) == '/')
+			{
+				depth--;
+				i += 2;
+			}
+			else
+				i++;
+		}
+		return i;
+	}
+
+	private static boolean isCastTypeContinuation (String token)
+	{
+		switch (token.toUpperCase(Locale.ROOT))
+		{
+			case "CHARACTER": case "CHAR": case "DAY": case "HOUR":
+			case "MINUTE": case "MONTH": case "NATIONAL": case "PRECISION":
+			case "SECOND": case "TIME": case "TO": case "VARYING":
+			case "WITH": case "WITHOUT": case "YEAR": case "ZONE":
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private static boolean isTypedLiteralIntroducer (String token)
+	{
+		switch (token.toUpperCase(Locale.ROOT))
+		{
+			case "BIGINT": case "BIT": case "BOOLEAN": case "BOX": case "BYTEA":
+			case "CHAR": case "CHARACTER": case "CIDR": case "DATE": case "DECIMAL":
+			case "DOUBLE": case "INET": case "INT": case "INTEGER": case "INTERVAL":
+			case "JSON": case "JSONB": case "MACADDR": case "MONEY": case "NUMERIC":
+			case "REAL": case "SMALLINT": case "TEXT": case "TIME": case "TIMESTAMP":
+			case "TIMESTAMPTZ": case "TIMETZ": case "UUID": case "VARCHAR": case "XML":
+			case "E":
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private static int scanQuoted (String text, int start, char quote)
+	{
+		int len = text.length();
+		boolean backslashEscapes = quote == '\'' && hasEscapeStringPrefix(text, start);
+		int j = start + 1;
+		while (j < len)
+		{
+			if (backslashEscapes && text.charAt(j) == '\\' && j + 1 < len)
+			{
+				j += 2;
+				continue;
+			}
+			if (text.charAt(j) == quote)
+			{
+				if (j + 1 < len && text.charAt(j + 1) == quote)
+				{
+					j += 2;
+					continue;
+				}
+				return j + 1;
+			}
+			j++;
+		}
+		return j;
+	}
+
+	private static boolean hasEscapeStringPrefix (String text, int start)
+	{
+		if (start == 0)
+			return false;
+		char prefix = text.charAt(start - 1);
+		if ((prefix != 'E' && prefix != 'e') || start < 2)
+			return prefix == 'E' || prefix == 'e';
+		char before = text.charAt(start - 2);
+		return !Character.isLetterOrDigit(before) && before != '_' && before != '$';
+	}
+
+	private static int skipWhitespaceAndComments (String text, int start)
+	{
+		int len = text.length();
+		int i = start;
+		while (i < len)
+		{
+			char c = text.charAt(i);
+			if (Character.isWhitespace(c))
+			{
+				i++;
+				continue;
+			}
+			if (c == '/' && i + 1 < len && text.charAt(i + 1) == '*')
+			{
+				i = scanBlockComment(text, i);
+				continue;
+			}
+			if (c == '-' && i + 1 < len && text.charAt(i + 1) == '-')
+			{
+				i += 2;
+				while (i < len && text.charAt(i) != '\n' && text.charAt(i) != '\r')
+					i++;
+				continue;
+			}
+			break;
+		}
+		return i;
+	}
+
+	private static boolean hasQualifierBefore (String text, int start)
+	{
+		int i = skipTriviaBefore(text, start);
+		if (i >= 0 && text.charAt(i) == '.')
+			return true;
+		return i > 0 && text.charAt(i) == ':' && text.charAt(i - 1) == ':';
+	}
+
+	private static int skipTriviaBefore (String text, int start)
+	{
+		int lastSignificant = -1;
+		int len = Math.min(start, text.length());
+		int i = 0;
+		while (i < len)
+		{
+			char c = text.charAt(i);
+			if (c == '\'' || c == '"')
+			{
+				lastSignificant = i;
+				i = scanQuoted(text, i, c);
+				continue;
+			}
+			if (c == '/' && i + 1 < len && text.charAt(i + 1) == '*')
+			{
+				i = scanBlockComment(text, i);
+				continue;
+			}
+			if (c == '-' && i + 1 < len && text.charAt(i + 1) == '-')
+			{
+				i += 2;
+				while (i < len && text.charAt(i) != '\n' && text.charAt(i) != '\r')
+					i++;
+				continue;
+			}
+			if (!Character.isWhitespace(c))
+				lastSignificant = i;
+			i++;
+		}
+		return lastSignificant;
+	}
+
+	private static int consumeNumber (String text, int start)
+	{
+		int len = text.length();
+		int j = start + 1;
+		while (j < len && Character.isDigit(text.charAt(j)))
+			j++;
+		if (j + 1 < len && text.charAt(j) == '.' && Character.isDigit(text.charAt(j + 1)))
+		{
+			j += 2;
+			while (j < len && Character.isDigit(text.charAt(j)))
+				j++;
+		}
+		if (j < len && (text.charAt(j) == 'e' || text.charAt(j) == 'E'))
+		{
+			int k = j + 1;
+			if (k < len && (text.charAt(k) == '+' || text.charAt(k) == '-'))
+				k++;
+			if (k < len && Character.isDigit(text.charAt(k)))
+			{
+				j = k + 1;
+				while (j < len && Character.isDigit(text.charAt(j)))
+					j++;
+			}
+		}
+		return j;
+	}
+
+	private static boolean isSqlKeyword (String token)
+	{
+		switch (token.toUpperCase(Locale.ROOT))
+		{
+			case "ALL": case "AND": case "ANY": case "AS": case "ASC":
+			case "BETWEEN": case "CASE": case "CURRENT_DATE": case "CURRENT_TIME":
+			case "CURRENT_TIMESTAMP": case "DESC": case "DISTINCT": case "ELSE":
+			case "END": case "ESCAPE": case "EXISTS": case "FALSE": case "FROM":
+			case "ILIKE": case "IN": case "INTERVAL": case "IS": case "LIKE":
+			case "LOCALTIME": case "LOCALTIMESTAMP": case "NOT": case "NULL":
+			case "OR": case "SELECT": case "SIMILAR": case "SOME": case "THEN":
+			case "TO": case "TRUE": case "UNION": case "WHEN": case "WHERE":
+				return true;
+			default:
+				return false;
+		}
+	}
 
 	/**
 	 * 	Get String Representation
