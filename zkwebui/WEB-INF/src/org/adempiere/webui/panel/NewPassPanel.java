@@ -23,6 +23,7 @@
 
 package org.adempiere.webui.panel;
 
+import java.sql.Timestamp;
 import java.util.Properties;
 
 import org.adempiere.webui.LayoutUtils;
@@ -33,16 +34,21 @@ import org.adempiere.webui.component.Textbox;
 import org.adempiere.webui.component.Window;
 import org.adempiere.webui.theme.ITheme;
 import org.adempiere.webui.theme.ThemeManager;
+import org.adempiere.exceptions.AdempiereException;
 import org.adempiere.webui.util.BrowserToken;
 import org.adempiere.webui.util.UserPreference;
 import org.adempiere.webui.window.LoginWindow;
 import org.compiere.model.MSession;
 import org.compiere.model.MUser;
+import org.compiere.model.Query;
+import org.compiere.util.DB;
 import org.compiere.util.Env;
 import org.compiere.util.KeyNamePair;
 import org.compiere.util.Language;
 import org.compiere.util.Login;
 import org.compiere.util.Msg;
+import org.compiere.util.Trx;
+import org.spin.model.MADToken;
 import org.spin.model.MADTokenDefinition;
 import org.spin.util.TokenGeneratorHandler;
 import org.zkoss.lang.Strings;
@@ -91,6 +97,10 @@ public class NewPassPanel extends Window implements EventListener
     private LoginWindow 	wndLogin;
     /** AD_User_ID				*/
     private int 			userId;
+    /** URL reset token captured in init() */
+    private String 			resetToken;
+    /** Whether the URL reset token was valid when init() ran; re-checked in validateLogin() */
+    private boolean 		resetTokenValid;
 
     public NewPassPanel(Properties ctx, LoginWindow loginWindow)
     {
@@ -139,22 +149,31 @@ public class NewPassPanel extends Window implements EventListener
     		lblMsgToken = new Label();
 			lblMsgToken.setId("lblMsgToken");
 			lblMsgToken.setStyle("Color:red; text-align:center;");
-			lblMsgToken.setValue("Token Not Valid");
 			String token = Executions.getCurrent().getParameter("token");
 	 		String userId = Executions.getCurrent().getParameter("userId");
 	    	if(userId != null) {
 	    		this.userId = Integer.parseInt(userId); 
 	    	}
 	    	 
-			if(token == null 
-					|| !TokenGeneratorHandler.getInstance().validateToken(MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, token,this.userId)) {
-				tr = new Tr();
-				tr.setId("Message");
-				table.appendChild(tr);
-				td = new Td();
+			this.resetToken = token;
+			boolean tokenValid = false;
+			if (token != null) {
+				try {
+					tokenValid = TokenGeneratorHandler.getInstance().validateToken(MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, token,this.userId);
+				} catch (Exception e) {
+					tokenValid = false;
+				}
+			}
+			this.resetTokenValid = tokenValid;
+			tr = new Tr();
+			tr.setId("Message");
+			table.appendChild(tr);
+			td = new Td();
 		    	td.setDynamicProperty("colspan", "2");
-				tr.appendChild(td);
-				td.appendChild(lblMsgToken);
+			tr.appendChild(td);
+			td.appendChild(lblMsgToken);
+			if(!tokenValid) {
+				lblMsgToken.setValue("Token Not Valid");
 				pnlButtons.getButton(ConfirmPanel.A_OK).setEnabled(false);
 			}
         
@@ -268,6 +287,19 @@ public class NewPassPanel extends Window implements EventListener
     **/
     public void validateLogin()
     {
+        String trxName = null;
+        try {
+        // Re-validate the URL reset token on the server before any
+        // password mutation: the init() check is only a UI hint.
+        boolean tokenValid = false;
+        if (resetToken != null) {
+            tokenValid = TokenGeneratorHandler.getInstance().validateToken(MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, resetToken, userId);
+        }
+        if (!tokenValid) {
+            lblMsgToken.setValue("Token Not Valid");
+            return;
+        }
+
     	if(txtNewPassword.getValue() != null && !txtNewPassword.getValue().equals(txtRepeatPassword.getValue())) {
     		lblMsgToken.setValue("Password not are equals");
     		return;
@@ -280,8 +312,28 @@ public class NewPassPanel extends Window implements EventListener
 		if(user == null) 
 			return;
 		userName = user.getValue();
-		user.setPassword(txtNewPassword.getValue());
-		user.save();
+        trxName = Trx.createTrxName();
+        user.set_TrxName(trxName);
+        user.setPassword(txtNewPassword.getValue());
+        user.saveEx();
+        // Redeem the single-use reset token in the same transaction as
+        // the password change: expire it only if the row still exists
+        // for this token + user and its ExpireDate is still in the
+        // future (keeping the row as audit evidence; AD_Token has no
+        // IsActive column). If the row is missing or already redeemed,
+        // throw so the outer catch rolls the whole transaction back.
+        MADToken usedToken = new Query(Env.getCtx(), MADToken.Table_Name,
+                MADToken.COLUMNNAME_TokenValue + " = ? AND " + MADToken.COLUMNNAME_AD_User_ID + " = ?", trxName)
+                .setParameters(resetToken, userId).first();
+        if (usedToken == null)
+            throw new AdempiereException("Token Not Valid");
+        int updated = DB.executeUpdateEx("UPDATE AD_Token SET ExpireDate=? WHERE AD_Token_ID=? AND ExpireDate > ? AND AD_User_ID=?",
+                new Object[]{new Timestamp(System.currentTimeMillis()), usedToken.get_ID(), new Timestamp(System.currentTimeMillis()), userId}, trxName);
+        if (updated != 1)
+            throw new AdempiereException("Token Not Valid");
+        Trx.get(trxName, false).commit(true);
+        trxName = null;
+        resetTokenValid = false;
         String userPassword = txtNewPassword.getValue();
 
         //check is token
@@ -329,8 +381,30 @@ public class NewPassPanel extends Window implements EventListener
         Session currSess = Executions.getCurrent().getDesktop().getSession();
         currSess.setAttribute("Check_AD_User_ID", Env.getAD_User_ID(ctx));
 		// End of temporary code for [ adempiere-ZK Web Client-2832968 ] User context lost?
-
-
+        }
+    catch (AdempiereException e)
+    {
+        if (trxName != null) {
+            try {
+                Trx.get(trxName, false).rollback(true);
+            } catch (Exception ignored) {
+            }
+        }
+        lblMsgToken.setValue(e.getMessage() != null && !e.getMessage().isEmpty()
+                ? e.getMessage() : "SaveError");
+        return;
+    }
+    catch (Exception e)
+    {
+        if (trxName != null) {
+            try {
+                Trx.get(trxName, false).rollback(true);
+            } catch (Exception ignored) {
+            }
+        }
+        lblMsgToken.setValue("Error");
+        return;
+    }
     }
 
 	private String getUpdateTimeoutTextScript() {
