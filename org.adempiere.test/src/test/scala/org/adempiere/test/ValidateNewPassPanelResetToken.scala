@@ -26,7 +26,12 @@ import org.scalatest.GivenWhenThen
  * password save through the MADToken model (check the row's
  * ExpireDate, then setExpireDate + saveEx; no raw UPDATE, no
  * delete), wrapped in a Vavr Try around Trx.run, keeping the row
- * as audit evidence because AD_Token has no IsActive column.
+ * as audit evidence because AD_Token has no IsActive column. The
+ * MUser is request-owned: it is constructed inside Trx.run with
+ * the transaction name and handed back through an AtomicReference,
+ * never loaded with the cached MUser.get before the transaction,
+ * and DBException failures display only the generic "Error" so
+ * SQL/database details do not leak.
  * It runs without a database or a ZK session.
  */
 class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
@@ -144,8 +149,13 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
     "TokenGeneratorHandler.getInstance().validateToken(" +
       "MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, token,this.userId)"
 
+  /** Request-owned user construction inside Trx.run (no cached MUser.get). */
+  private val requestOwnedUserConstruction =
+    "new MUser(Env.getCtx(), userId, passwordResetTransactionName)"
+
   private val revalidationIndex: Int = validateLoginRegion.indexOf(revalidationCall)
-  private val mUserGetIndex: Int = validateLoginRegion.indexOf("MUser.get")
+  private val requestOwnedUserIndex: Int =
+    validateLoginRegion.indexOf(requestOwnedUserConstruction)
   private val setPasswordIndex: Int = validateLoginRegion.indexOf("setPassword")
   private val userSaveIndex: Int = validateLoginRegion.indexOf("user.saveEx()")
   private val tryOfIndex: Int = validateLoginRegion.indexOf("Try.<Void>of")
@@ -154,7 +164,7 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
 
   /** The guard between re-validation and the first password mutation. */
   private def guardRegion: String =
-    substringIfValid(validateLoginRegion, revalidationIndex, mUserGetIndex)
+    substringIfValid(validateLoginRegion, revalidationIndex, requestOwnedUserIndex)
 
   /** The Trx.run lambda body (up to the `return null;` that ends the Try supplier). */
   private def trxRunRegion: String = {
@@ -181,9 +191,9 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
 
   private def initBeforeInvalidBlock: String = before(initRegion, "if(!tokenValid)")
 
-  /** The password-mismatch check and its early return, before MUser.get. */
+  /** The password-mismatch check and its early return, before the request-owned MUser load. */
   private def passwordMismatchRegion: String =
-    between(validateLoginRegion, "txtNewPassword.getValue() != null", "MUser.get")
+    between(validateLoginRegion, "txtNewPassword.getValue() != null", requestOwnedUserConstruction)
 
   /** The camelCase Trx.run lambda parameter, or "" if the lambda shape is wrong. */
   private def trxParam: String =
@@ -202,8 +212,12 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
       mustContain(validateLoginRegion, revalidationCall,
         "validateLogin must re-validate with TokenGeneratorHandler.validateToken(" +
           "TOKENTYPE_URLTokenUsedAsURL, resetToken, userId)")
-      mustBeBefore(validateLoginRegion, revalidationCall, "MUser.get",
-        "token re-validation must come before MUser.get")
+      mustBeBefore(validateLoginRegion, revalidationCall, requestOwnedUserConstruction,
+        "token re-validation must come before the request-owned MUser load")
+      mustNotContain(validateLoginRegion, "MUser.get",
+        "validateLogin must not load the cached user with MUser.get before Trx.run")
+      mustContain(trxRunRegion, requestOwnedUserConstruction,
+        "the MUser must be constructed request-owned inside Trx.run with the transaction name")
       mustBeBefore(validateLoginRegion, revalidationCall, "setPassword",
         "token re-validation must come before setPassword")
       mustBeBefore(validateLoginRegion, revalidationCall, "user.saveEx()",
@@ -215,11 +229,11 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
     Scenario("an invalid, null, expired or throwing validation returns without changing the password") {
       Given("the token re-validation runs before any mutation")
       When("the stored token is null, invalid, expired or validation throws")
-      Then("validateLogin reports Token Not Valid and returns before MUser.get")
+      Then("validateLogin reports Token Not Valid and returns before the request-owned MUser load")
       assert(revalidationIndex >= 0, "validateLogin must re-validate the token")
       mustBeBefore(validateLoginRegion, "try {", revalidationCall,
         "token re-validation must run inside the single outer try so a validation Exception is handled by the outer catch")
-      assert(!guardRegion.isEmpty, "a guard must sit between re-validation and MUser.get")
+      assert(!guardRegion.isEmpty, "a guard must sit between re-validation and the request-owned MUser load")
       mustContain(guardRegion, "if (!tokenValid)",
         "validateLogin must guard with the exact check if (!tokenValid)")
       mustContain(guardRegion, "return",
@@ -292,6 +306,16 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
       Then("the MADToken row is expired through the model in the same Trx.run block wrapped in a Try, and the validity flag is cleared after the Try")
 
       // Password save stays checked and transaction-managed; no manual Trx handling.
+      // The user is request-owned: constructed inside Trx.run and handed
+      // back through an AtomicReference, never cached via MUser.get.
+      mustNotContain(validateLoginRegion, "MUser.get",
+        "validateLogin must not load the cached user with MUser.get before Trx.run")
+      mustContain(trxRunRegion, requestOwnedUserConstruction,
+        "the MUser must be constructed inside Trx.run with the transaction name")
+      mustContain(validateLoginRegion, "AtomicReference<MUser> loadedUser = new AtomicReference<>()",
+        "the request-owned user must be handed back through an AtomicReference holder")
+      mustContain(trxRunRegion, "loadedUser.set(user)",
+        "the Trx.run lambda must publish the request-owned user to the holder")
       mustContain(validateLoginRegion, "user.saveEx()",
         "validateLogin must still call user.saveEx()")
       mustNotContain(validateLoginRegion, "user.save();",
@@ -368,6 +392,12 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "a Try failure region must sit between Try.<Void>of(...) and the isFailure() check")
       mustContain(tryFailureRegion, ".onFailure(throwable ->",
         "the Try must handle failures with .onFailure(throwable -> ...)")
+      mustContain(tryFailureRegion, "instanceof DBException",
+        "the Try onFailure must check instanceof DBException so database details do not leak")
+      mustBeBefore(tryFailureRegion, "instanceof DBException", "instanceof AdempiereException",
+        "the Try onFailure must check DBException before AdempiereException")
+      mustContain(source, "import org.adempiere.exceptions.DBException;",
+        "validateLogin must import org.adempiere.exceptions.DBException")
       mustContain(tryFailureRegion, "instanceof AdempiereException",
         "the Try onFailure must distinguish AdempiereException failures from generic ones")
       mustContain(tryFailureRegion, "\"SaveError\"",
@@ -383,6 +413,13 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "the in-panel token validity flag must be cleared after the Try failure check")
       mustContain(substringIfValid(validateLoginRegion, isFailureIndex, clearedIndex), "return",
         "validateLogin must return on Try failure before clearing resetTokenValid")
+      val loadedUserCheckIndex = validateLoginRegion.indexOf(
+        "loadedUser.get() == null || loadedUser.get().get_ID() != userId")
+      assert(loadedUserCheckIndex > isFailureIndex && loadedUserCheckIndex < clearedIndex,
+        "a missing request-owned user must return silently after the isFailure() check and before clearing resetTokenValid")
+      mustContain(substringIfValid(validateLoginRegion, isFailureIndex, clearedIndex),
+        "userName = loadedUser.get().getValue()",
+        "userName must come from the request-owned user handed back through the holder")
     }
   }
 
@@ -401,6 +438,14 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
       assert(genericCatchIndex >= 0 && adempiereCatchIndex < genericCatchIndex,
         "validateLogin must have a generic catch (Exception ...) clause after the AdempiereException catch")
       val adempiereCatchBody = substringIfValid(validateLoginRegion, adempiereCatchIndex, genericCatchIndex)
+      mustContain(adempiereCatchBody, "instanceof DBException",
+        "the outer AdempiereException catch must check instanceof DBException so database details do not leak")
+      mustBeBefore(adempiereCatchBody, "instanceof DBException", "e.getMessage()",
+        "the outer AdempiereException catch must check DBException before displaying e.getMessage()")
+      mustContain(adempiereCatchBody, "lblMsgToken.setValue(\"Error\")",
+        "the outer AdempiereException catch must display only Error for a DBException")
+      mustContain(source, "import org.adempiere.exceptions.DBException;",
+        "validateLogin must import org.adempiere.exceptions.DBException")
       mustContain(adempiereCatchBody, "\"SaveError\"",
         "the AdempiereException catch must fall back to SaveError when there is no message")
       mustContain(adempiereCatchBody, "lblMsgToken.setValue(",
@@ -432,13 +477,17 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
       mustContain(passwordMismatchRegion, "Password not are equals",
         "the two-passwords-must-match check must remain")
       mustContain(passwordMismatchRegion, "return",
-        "the password-mismatch check must return before MUser.get")
-      mustBeBefore(validateLoginRegion, "Password not are equals", "MUser.get",
-        "the password-mismatch check must come before MUser.get")
-      mustContain(window(validateLoginRegion, mUserGetIndex, 120), "if(user == null)",
-        "validateLogin must still return early when the user is missing")
-      mustContain(window(validateLoginRegion, mUserGetIndex, 120), "return",
-        "validateLogin must return when user == null")
+        "the password-mismatch check must return before the request-owned MUser load")
+      mustBeBefore(validateLoginRegion, "Password not are equals", requestOwnedUserConstruction,
+        "the password-mismatch check must come before the request-owned MUser load")
+      mustContain(window(validateLoginRegion, isFailureIndex, 300),
+        "loadedUser.get() == null || loadedUser.get().get_ID() != userId",
+        "validateLogin must still return early when no request-owned user was loaded")
+      mustContain(window(validateLoginRegion, isFailureIndex, 300), "return",
+        "validateLogin must return when the request-owned user is missing")
+      mustContain(window(validateLoginRegion, isFailureIndex, 300),
+        "userName = loadedUser.get().getValue()",
+        "userName must come from the request-owned user")
       mustContain(validateLoginRegion, "BrowserToken.validateToken",
         "the BrowserToken session check must remain")
       mustContain(validateLoginRegion, "loginOk",

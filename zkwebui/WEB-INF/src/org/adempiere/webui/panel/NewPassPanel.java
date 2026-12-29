@@ -25,6 +25,7 @@ package org.adempiere.webui.panel;
 
 import java.sql.Timestamp;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.vavr.control.Try;
 
@@ -43,6 +44,7 @@ import org.adempiere.webui.window.LoginWindow;
 import org.compiere.model.MSession;
 import org.compiere.model.MUser;
 import org.compiere.model.Query;
+import org.adempiere.exceptions.DBException;
 import org.compiere.util.Env;
 import org.compiere.util.KeyNamePair;
 import org.compiere.util.Language;
@@ -306,12 +308,13 @@ public class NewPassPanel extends Window implements EventListener
     	}
 		
         Login login = new Login(ctx);
-        String userName;
-        final MUser user = MUser.get(Env.getCtx(), userId);
-		if(user == null) 
-			return;
-		userName = user.getValue();
         String newPassword = txtNewPassword.getValue();
+        // The user is request-owned: it is constructed inside Trx.run
+        // with the transaction name and handed back through this holder
+        // for the post-Try BrowserToken / role-login flow. Do not load
+        // the cached user before Trx.run and mutate that cached
+        // instance from inside the lambda.
+        AtomicReference<MUser> loadedUser = new AtomicReference<>();
         // The Try owns display of password-change / token-redemption
         // failures only; the outer try/catch still guards the rest of
         // validateLogin (re-validation, password match, BrowserToken
@@ -319,6 +322,8 @@ public class NewPassPanel extends Window implements EventListener
         // validity flag or continuing to the login flow.
         Try<Void> passwordResetTry = Try.<Void>of(() -> {
             Trx.run(passwordResetTransactionName -> {
+                MUser user = new MUser(Env.getCtx(), userId, passwordResetTransactionName);
+                loadedUser.set(user);
                 user.set_TrxName(passwordResetTransactionName);
                 user.setPassword(newPassword);
                 user.saveEx();
@@ -347,7 +352,9 @@ public class NewPassPanel extends Window implements EventListener
             });
             return null;
         }).onFailure(throwable -> {
-            if (throwable instanceof AdempiereException) {
+            if (throwable instanceof DBException) {
+                lblMsgToken.setValue("Error");
+            } else if (throwable instanceof AdempiereException) {
                 String message = throwable.getMessage();
                 lblMsgToken.setValue(message != null && !message.isEmpty() ? message : "SaveError");
             } else {
@@ -356,6 +363,10 @@ public class NewPassPanel extends Window implements EventListener
         });
         if (passwordResetTry.isFailure())
             return;
+        if (loadedUser.get() == null || loadedUser.get().get_ID() != userId)
+            return;
+        MUser user = loadedUser.get();
+        String userName = loadedUser.get().getValue();
         resetTokenValid = false;
         String userPassword = newPassword;
 
@@ -407,8 +418,15 @@ public class NewPassPanel extends Window implements EventListener
         }
     catch (AdempiereException e)
     {
-        lblMsgToken.setValue(e.getMessage() != null && !e.getMessage().isEmpty()
-                ? e.getMessage() : "SaveError");
+        if (e instanceof DBException)
+        {
+            lblMsgToken.setValue("Error");
+        }
+        else
+        {
+            lblMsgToken.setValue(e.getMessage() != null && !e.getMessage().isEmpty()
+                    ? e.getMessage() : "SaveError");
+        }
         return;
     }
     catch (Exception e)
