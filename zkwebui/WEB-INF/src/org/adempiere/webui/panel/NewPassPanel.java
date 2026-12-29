@@ -25,8 +25,6 @@ package org.adempiere.webui.panel;
 
 import java.sql.Timestamp;
 import java.util.Properties;
-import java.util.concurrent.atomic.AtomicReference;
-
 import io.vavr.control.Try;
 
 import org.adempiere.webui.LayoutUtils;
@@ -309,49 +307,17 @@ public class NewPassPanel extends Window implements EventListener
 		
         Login login = new Login(ctx);
         String newPassword = txtNewPassword.getValue();
-        // The user is request-owned: it is constructed inside Trx.run
-        // with the transaction name and handed back through this holder
-        // for the post-Try BrowserToken / role-login flow. Do not load
-        // the cached user before Trx.run and mutate that cached
-        // instance from inside the lambda.
-        AtomicReference<MUser> loadedUser = new AtomicReference<>();
+        // The user is request-owned: the helper constructs it inside
+        // Trx.run with the transaction name and returns the loaded
+        // user, so the Try yields it for the post-Try BrowserToken /
+        // role-login flow. Do not load the cached user before the
+        // helper and mutate that cached instance instead.
         // The Try owns display of password-change / token-redemption
         // failures only; the outer try/catch still guards the rest of
         // validateLogin (re-validation, password match, BrowserToken
         // and role login). On failure, return before clearing the
         // validity flag or continuing to the login flow.
-        Try<Void> passwordResetTry = Try.<Void>of(() -> {
-            Trx.run(passwordResetTransactionName -> {
-                MUser user = new MUser(Env.getCtx(), userId, passwordResetTransactionName);
-                loadedUser.set(user);
-                user.set_TrxName(passwordResetTransactionName);
-                user.setPassword(newPassword);
-                user.saveEx();
-                // Redeem the single-use reset token in the same transaction
-                // as the password change, through the MADToken model:
-                // check the loaded row's ExpireDate, then expire it and
-                // saveEx() (keeping the row as audit evidence; AD_Token
-                // has no IsActive column). This replaces the conditional
-                // UPDATE: the model check-then-save relies on this single
-                // transaction to serialize the password change and token
-                // consumption atomically, so a stale validity check now
-                // rolls the whole transaction back instead of consuming a
-                // dead token. If the row is missing or already expired /
-                // consumed, throw so Trx.run rolls everything back and
-                // the password is not changed.
-                MADToken resetTokenRecord = new Query(Env.getCtx(), MADToken.Table_Name,
-                        MADToken.COLUMNNAME_TokenValue + " = ? AND " + MADToken.COLUMNNAME_AD_User_ID + " = ?", passwordResetTransactionName)
-                        .setParameters(resetToken, userId).first();
-                if (resetTokenRecord == null)
-                    throw new AdempiereException("Token Not Valid");
-                Timestamp currentTimestamp = new Timestamp(System.currentTimeMillis());
-                if (resetTokenRecord.getExpireDate() == null || !resetTokenRecord.getExpireDate().after(currentTimestamp))
-                    throw new AdempiereException("Token Not Valid");
-                resetTokenRecord.setExpireDate(currentTimestamp);
-                resetTokenRecord.saveEx();
-            });
-            return null;
-        }).onFailure(throwable -> {
+        Try<MUser> passwordResetTry = Try.of(() -> changePasswordAndRedeemResetToken(newPassword, resetToken, userId)).onFailure(throwable -> {
             if (throwable instanceof DBException) {
                 lblMsgToken.setValue("Error");
             } else if (throwable instanceof AdempiereException) {
@@ -363,10 +329,10 @@ public class NewPassPanel extends Window implements EventListener
         });
         if (passwordResetTry.isFailure())
             return;
-        if (loadedUser.get() == null || loadedUser.get().get_ID() != userId)
+        MUser user = passwordResetTry.get();
+        if (user.get_ID() != userId)
             return;
-        MUser user = loadedUser.get();
-        String userName = loadedUser.get().getValue();
+        String userName = user.getValue();
         resetTokenValid = false;
         String userPassword = newPassword;
 
@@ -444,6 +410,50 @@ public class NewPassPanel extends Window implements EventListener
 		msg = Strings.escape(msg, "\"");
 		String s = "adempiere.store.set(\"zkTimeoutText\", \"" + msg + "\")";
 		return s;
+	}
+
+	/**
+	 * Changes the password and redeems the single-use reset token in a
+	 * single transaction, returning the loaded user.
+	 *
+	 * The user is request-owned: it is constructed inside Trx.run with
+	 * the transaction name. TrxRunnable.run returns void, so the
+	 * transactional instance cannot escape the lambda; the user is
+	 * therefore reloaded after Trx.run commits, and a missing user
+	 * is signalled by get_ID() != userId.
+	 */
+	private MUser changePasswordAndRedeemResetToken(String newPassword, String resetToken, int userId)
+	{
+		Trx.run(passwordResetTransactionName -> {
+			MUser user = new MUser(Env.getCtx(), userId, passwordResetTransactionName);
+			user.set_TrxName(passwordResetTransactionName);
+			user.setPassword(newPassword);
+			user.saveEx();
+			// Redeem the single-use reset token in the same transaction
+			// as the password change, through the MADToken model:
+			// check the loaded row's ExpireDate, then expire it and
+			// saveEx() (keeping the row as audit evidence; AD_Token
+			// has no IsActive column). This replaces the conditional
+			// UPDATE: the model check-then-save relies on this single
+			// transaction to serialize the password change and token
+			// consumption atomically, so a stale validity check now
+			// rolls the whole transaction back instead of consuming a
+			// dead token. If the row is missing or already expired /
+			// consumed, throw so Trx.run rolls everything back and
+			// the password is not changed.
+			MADToken resetTokenRecord = new Query(Env.getCtx(), MADToken.Table_Name,
+					MADToken.COLUMNNAME_TokenValue + " = ? AND " + MADToken.COLUMNNAME_AD_User_ID + " = ?", passwordResetTransactionName)
+				.setParameters(resetToken, userId).first();
+			if (resetTokenRecord == null)
+				throw new AdempiereException("Token Not Valid");
+			Timestamp currentTimestamp = new Timestamp(System.currentTimeMillis());
+			if (resetTokenRecord.getExpireDate() == null || !resetTokenRecord.getExpireDate().after(currentTimestamp))
+				throw new AdempiereException("Token Not Valid");
+			resetTokenRecord.setExpireDate(currentTimestamp);
+			resetTokenRecord.saveEx();
+		});
+		MUser user = new MUser(Env.getCtx(), userId, null);
+		return user;
 	}
 
 	public String getTypedPassword()
