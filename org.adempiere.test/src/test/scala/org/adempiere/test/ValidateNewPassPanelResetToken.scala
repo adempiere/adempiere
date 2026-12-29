@@ -142,6 +142,44 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
     if (index < 0) "" else region.substring(0, index)
   }
 
+  /** Interior of the brace block following the first `instanceof DBException`
+   * check in the region ("" when absent or unbalanced), plus the text
+   * immediately after that block with leading whitespace trimmed. */
+  private def dbExceptionBranchAndAfter(region: String): (String, String) = {
+    val start = region.indexOf("instanceof DBException")
+    if (start < 0) return ("", "")
+    val open = region.indexOf("{", start)
+    if (open < 0) return ("", "")
+    var depth = 0
+    var i = open
+    var found = false
+    var branch = ""
+    var after = ""
+    while (i < region.length && !found) {
+      region.charAt(i) match {
+        case '{' => depth += 1
+        case '}' =>
+          depth -= 1
+          if (depth == 0) {
+            branch = region.substring(open + 1, i)
+            after = region.substring(i + 1).trim
+            found = true
+          }
+        case _ =>
+      }
+      i += 1
+    }
+    (branch, after)
+  }
+
+  /** Interior of the brace block following the first `instanceof DBException` check. */
+  private def dbExceptionBranch(region: String): String =
+    dbExceptionBranchAndAfter(region)._1
+
+  /** Text immediately after the brace block following the first `instanceof DBException` check. */
+  private def afterDbExceptionBranch(region: String): String =
+    dbExceptionBranchAndAfter(region)._2
+
   private def firstCapture(pattern: String, region: String): String = {
     val matcher = Pattern.compile(pattern).matcher(region)
     if (matcher.find()) matcher.group(1) else ""
@@ -422,8 +460,19 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "the Try must handle failures with .onFailure(throwable -> ...)")
       mustContain(tryFailureRegion, "instanceof DBException",
         "the Try onFailure must check instanceof DBException so database details do not leak")
+      mustBeBefore(tryFailureRegion, "instanceof DBException", "getMessage()",
+        "the Try onFailure must check DBException before the first getMessage() so the DBException branch cannot fall through to message display")
       mustBeBefore(tryFailureRegion, "instanceof DBException", "instanceof AdempiereException",
         "the Try onFailure must check DBException before AdempiereException")
+      val tryDbExceptionBranch = dbExceptionBranch(tryFailureRegion)
+      assert(tryDbExceptionBranch.nonEmpty,
+        "the Try onFailure DBException branch must be a brace block following instanceof DBException")
+      mustContain(tryDbExceptionBranch, "lblMsgToken.setValue(\"Error\")",
+        "the Try onFailure DBException branch must set the label to exactly Error")
+      mustNotContain(tryDbExceptionBranch, "getMessage()",
+        "the Try onFailure DBException branch must not contain getMessage()")
+      assert(afterDbExceptionBranch(tryFailureRegion).startsWith("else"),
+        "the Try onFailure DBException branch must be followed by else so it cannot fall through to message display")
       mustContain(source, "import org.adempiere.exceptions.DBException;",
         "validateLogin must import org.adempiere.exceptions.DBException")
       mustContain(tryFailureRegion, "instanceof AdempiereException",
@@ -477,6 +526,17 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "the outer AdempiereException catch must check instanceof DBException so database details do not leak")
       mustBeBefore(adempiereCatchBody, "instanceof DBException", "e.getMessage()",
         "the outer AdempiereException catch must check DBException before displaying e.getMessage()")
+      mustBeBefore(adempiereCatchBody, "instanceof DBException", "getMessage()",
+        "the outer AdempiereException catch must check DBException before the first getMessage() so the DBException branch cannot fall through to message display")
+      val outerDbExceptionBranch = dbExceptionBranch(adempiereCatchBody)
+      assert(outerDbExceptionBranch.nonEmpty,
+        "the outer AdempiereException catch DBException branch must be a brace block following instanceof DBException")
+      mustContain(outerDbExceptionBranch, "lblMsgToken.setValue(\"Error\")",
+        "the outer AdempiereException catch DBException branch must set the label to exactly Error")
+      mustNotContain(outerDbExceptionBranch, "getMessage()",
+        "the outer AdempiereException catch DBException branch must not contain getMessage()")
+      assert(afterDbExceptionBranch(adempiereCatchBody).startsWith("else"),
+        "the outer AdempiereException catch DBException branch must be followed by else so it cannot fall through to message display")
       mustContain(adempiereCatchBody, "lblMsgToken.setValue(\"Error\")",
         "the outer AdempiereException catch must display only Error for a DBException")
       mustContain(source, "import org.adempiere.exceptions.DBException;",
