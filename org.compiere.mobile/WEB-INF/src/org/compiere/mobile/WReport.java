@@ -88,16 +88,18 @@ public class WReport extends HttpServlet
 	{
 		log.fine("doGet");
 		log.info(response.toString());
-		WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
-		m_curTab = ws.curTab;
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		m_curTab = windowStatus.curTab;
 		//
 		WebDoc doc = null;
 		File file = null;
-		if (ws == null)
+		if (windowStatus == null)
 		{
 			doc = WebDoc.createPopup("No Context");
-			doc.addPopupClose(wsc.ctx);
+			doc.addPopupClose(webSessionContext.ctx);
 		}
 		/**else if (fileName!=null)
 		{			
@@ -110,10 +112,10 @@ public class WReport extends HttpServlet
 		}**/
 		else{
 			log.info("");
-			if (!MRole.getDefault().isCanReport(ws.curTab.getAD_Table_ID()))
+			if (!MRole.getDefault().isCanReport(windowStatus.curTab.getAD_Table_ID()))
 			{				
 				doc = WebDoc.createPopup("Access Cannot Report");
-				doc.addPopupClose(wsc.ctx);				
+				doc.addPopupClose(webSessionContext.ctx);				
 			}			
 			
 
@@ -142,11 +144,11 @@ public class WReport extends HttpServlet
 			{
 				if (queryColumn.endsWith("_ID"))
 					query.addRestriction(queryColumn, MQuery.EQUAL,
-						Integer.valueOf(Env.getContextAsInt(wsc.ctx, m_curTab.getWindowNo(), queryColumn)),
+						Integer.valueOf(Env.getContextAsInt(webSessionContext.ctx, m_curTab.getWindowNo(), queryColumn)),
 						infoName, infoDisplay);
 				else
 					query.addRestriction(queryColumn, MQuery.EQUAL,
-						Env.getContext(wsc.ctx, m_curTab.getWindowNo(), queryColumn),
+						Env.getContext(webSessionContext.ctx, m_curTab.getWindowNo(), queryColumn),
 						infoName, infoDisplay);
 			}
 			
@@ -168,6 +170,9 @@ public class WReport extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx webSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.createPopup ("Report - Post - Not Implemented");
 		WebUtil.createResponse(request, response, this, null, doc, false);
 	}   //  doPost

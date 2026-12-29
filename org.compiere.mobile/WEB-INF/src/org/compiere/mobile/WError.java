@@ -41,6 +41,9 @@ public class WError extends HttpServlet
 	}
 	public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		response.setContentType(CONTENT_TYPE);
 		PrintWriter out = response.getWriter();
 		out.println("<?xml version=\"1.0\"?>");
@@ -53,6 +56,9 @@ public class WError extends HttpServlet
 	}
 	public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		response.setContentType(CONTENT_TYPE);
 		PrintWriter out = response.getWriter();
 		out.println("<?xml version=\"1.0\"?>");

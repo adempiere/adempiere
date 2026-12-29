@@ -132,22 +132,20 @@ public class WMenu extends HttpServlet
 		}
 
 		//  Get Session attributes
-	  	MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		if (wsc.ctx == null)
-		{
-			MobileUtil.createTimeoutPage(request, response, this, null);
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-		}
+
 
 		//  Window
-		int AD_Window_ID = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
+		int windowId = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
 
 		//  Forward to WWindow
-		if (AD_Window_ID != 0)
+		if (windowId != 0)
 		{
-			log.fine("AD_Window_ID=" + AD_Window_ID);
+			log.fine("AD_Window_ID=" + windowId);
 			//
-			String url = MobileEnv.getBaseDirectory("WWindow?AD_Window_ID=" + AD_Window_ID);
+			String url = MobileEnv.getBaseDirectory("WWindow?AD_Window_ID=" + windowId);
 			log.fine("Forward to=" + url);
 			//
 			RequestDispatcher rd = getServletContext().getRequestDispatcher(url);
@@ -155,15 +153,15 @@ public class WMenu extends HttpServlet
 			return;
 		}
 		
-		int AD_User_ID = Env.getAD_User_ID(wsc.ctx);
-		int AD_Role_ID = Env.getAD_Role_ID(wsc.ctx);
-		int AD_Client_ID = Env.getAD_Client_ID(wsc.ctx);
-		int AD_Org_ID = Env.getAD_Client_ID(wsc.ctx);
-		String AD_Language = Env.getAD_Language(wsc.ctx);
+		int userId = Env.getAD_User_ID(mobileSessionContext.ctx);
+		int roleId = Env.getAD_Role_ID(mobileSessionContext.ctx);
+		int clientId = Env.getAD_Client_ID(mobileSessionContext.ctx);
+		int organizationId = Env.getAD_Client_ID(mobileSessionContext.ctx);
+		String language = Env.getAD_Language(mobileSessionContext.ctx);
 
-		if ( wsc.loginInfo != null && wsc.loginInfo.length() > 0 )
+		if ( mobileSessionContext.loginInfo != null && mobileSessionContext.loginInfo.length() > 0 )
 		{
-			MobileDoc doc = createPage (request, wsc, AD_Role_ID, AD_User_ID, AD_Client_ID, AD_Org_ID);
+			MobileDoc doc = createPage (request, mobileSessionContext, roleId, userId, clientId, organizationId);
 			MobileUtil.createResponse (request, response, this, null, doc, false);
 		}
 		

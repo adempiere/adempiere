@@ -16,6 +16,7 @@
  *****************************************************************************/
 package org.compiere.mobile;
 
+import java.io.IOException;
 import java.io.Serializable;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -23,7 +24,10 @@ import java.util.Enumeration;
 import java.util.Locale;
 import java.util.Properties;
 
+import javax.servlet.ServletException;
 import javax.servlet.ServletContext;
+import javax.servlet.http.HttpServlet;
+import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 
@@ -92,6 +96,39 @@ public class MobileSessionCtx implements Serializable
 		wsc.setLanguage(request);
 		return wsc;
 	}	//	get
+
+	/**
+	 *  Check if the session is authenticated
+	 *	@return true if a session id is present
+	 */
+	public boolean isAuthenticated()
+	{
+		return ctx != null && ctx.getProperty("#AD_Session_ID") != null;
+	} // isAuthenticated
+
+	/**
+	 *  Require an authenticated mobile session, showing a timeout page otherwise
+	 *	@param request request
+	 *	@param response response
+	 *	@param servlet servlet
+	 *	@return mobile session context, or null if a timeout page was created
+	 *	@throws ServletException
+	 *	@throws IOException
+	 */
+	public static MobileSessionCtx requireAuthenticated (HttpServletRequest request,
+		HttpServletResponse response, HttpServlet servlet)
+		throws ServletException, IOException
+	{
+		HttpSession httpSession = request.getSession(false);
+		MobileSessionCtx mobileSessionContext = httpSession == null ? null
+			: (MobileSessionCtx)httpSession.getAttribute(NAME);
+		if (mobileSessionContext == null || !mobileSessionContext.isAuthenticated())
+		{
+			MobileUtil.createTimeoutPage(request, response, servlet, null);
+			return null;
+		}
+		return mobileSessionContext;
+	}   //  requireAuthenticated
 	
 	/** Context				*/
 	public final static String		CTX_SERVER_CONTEXT = "context";

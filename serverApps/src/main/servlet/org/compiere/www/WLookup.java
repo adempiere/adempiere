@@ -113,39 +113,35 @@ public class WLookup extends HttpServlet
 		WebEnv.dump(request.getSession());
 		//Modified by Rob Klein 4/29/07
 		//
-		WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);		
-		
-		if (wsc == null)
-		{
-			WebUtil.createTimeoutPage(request, response, this, null);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
 			return;
-		}
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		
 		//  Get Mandatory Parameters
 		String columnName = WebUtil.getParameter (request, "ColumnName");		
 		//Lookup called from a process
 		//Modified by Rob Klein 4/29/07
-		int AD_Process_ID = WebUtil.getParameterAsInt(request, "AD_Process_ID");
+		int processId = WebUtil.getParameterAsInt(request, "AD_Process_ID");
 		//Lookup modified to include paging
 		//Modified by Rob Klein 07/07/07
 		int page = WebUtil.getParameterAsInt(request, "page");
 		log.info("This is the page on original call"+page);
 		
 		
-		if (AD_Process_ID > 0)
+		if (processId > 0)
 		{		
 			
-			if (AD_Process_ID < 1 || columnName == null 
+			if (processId < 1 || columnName == null 
 					|| columnName.equals(""))
 				{
 					WebUtil.createErrorPage(request, response, this, 
-						Msg.getMsg(wsc.ctx, "ParameterMissing"));
+						Msg.getMsg(webSessionContext.ctx, "ParameterMissing"));
 					return;
 				}
 			String targetBase = "'" + columnName;
 									
-			MProcess process = MProcess.get(wsc.ctx, AD_Process_ID);
+			MProcess process = MProcess.get(webSessionContext.ctx, processId);
 			
 			MProcessPara para = null;
 			
@@ -164,14 +160,14 @@ public class WLookup extends HttpServlet
 			
 			div panel=new div();
 			panel.setStyle("height: 330px;overflow: scroll;overflow: auto;");
-			panel.addElement(fillTable(wsc, para.getColumnName(), para.getAD_Reference_Value_ID(), request.getRequestURI(),targetBase,false, page));
+			panel.addElement(fillTable(webSessionContext, para.getColumnName(), para.getAD_Reference_Value_ID(), request.getRequestURI(),targetBase,false, page));
 			
 			//tr tr = new tr().addElement(panel);
 			
 			//  Reset
 			String text = "Reset";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Reset");
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Reset");
 			
 			input resetbtn = new input("button", text, "  "+text);		
 			resetbtn.setID(text);
@@ -182,41 +178,41 @@ public class WLookup extends HttpServlet
 //			
 			//First Page
 			text = "First";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Next Page");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Next Page");		
 			input firstpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 
-			firstpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", 1);return false;");
+			firstpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", 1);return false;");
 			firstpgbtn.setID(text);
 			firstpgbtn.setClass("firstpgbtn");
 			
 			//Previous Page
 			text = "Prior";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Prior Page");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Prior Page");		
 			input prevpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 			int prevpage = (page == 1) ? 1 : page-1;
-			prevpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", "+prevpage+");return false;");
+			prevpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", "+prevpage+");return false;");
 			prevpgbtn.setID(text);
 			prevpgbtn.setClass("prevpgbtn");
 			
 			//Next Page
 			text = "Next";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Next Page");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Next Page");		
 			input nextpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 			int nextpage = (page+1);
-			nextpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", "+nextpage+");return false;");
+			nextpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", "+nextpage+");return false;");
 			nextpgbtn.setID(text);
 			nextpgbtn.setClass("nextpgbtn");
 			
 			//Last Page
 			text = "Next";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Next Page");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Next Page");		
 			input lastpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 			int lastpage = m_recordCount/MAX_LINES + 1;
-			lastpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", "+lastpage+");return false;");
+			lastpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", "+lastpage+");return false;");
 			lastpgbtn.setID(text);
 			lastpgbtn.setClass("lastpgbtn");
 			
@@ -225,7 +221,7 @@ public class WLookup extends HttpServlet
 			
 			doc.getTable().addElement(new tr(new td(panel).setColSpan(2)));				
 
-			doc.addPopupClose(ws.ctx)[0].addElement("&nbsp;#&nbsp;" + index1 + "-" + index2 + " / " + m_recordCount)
+			doc.addPopupClose(windowStatus.ctx)[0].addElement("&nbsp;#&nbsp;" + index1 + "-" + index2 + " / " + m_recordCount)
 			.addElement(resetbtn)
 			.addElement(firstpgbtn)
 			.addElement(prevpgbtn)
@@ -238,12 +234,12 @@ public class WLookup extends HttpServlet
 		//Lookup called from a window
 		else{
 			//	Modified by Rob Klein 7/01/07
-			if (ws == null)
+			if (windowStatus == null)
 			{
 				WebUtil.createTimeoutPage(request, response, this, null);
 				return;
 			}			
-			GridField mField = ws.curTab.getField(columnName);
+			GridField mField = windowStatus.curTab.getField(columnName);
 			
 			log.config("ColumnName=" + columnName 
 				+ ", MField=" + mField);
@@ -251,7 +247,7 @@ public class WLookup extends HttpServlet
 				|| columnName.equals(""))
 			{
 				WebUtil.createErrorPage(request, response, this, 
-					Msg.getMsg(ws.ctx, "ParameterMissing"));
+					Msg.getMsg(windowStatus.ctx, "ParameterMissing"));
 				return;
 			}
 			//	parent = framesetWindow
@@ -261,19 +257,19 @@ public class WLookup extends HttpServlet
 			//  Create Document
 			WebDoc doc = WebDoc.createPopup (mField.getHeader());
 	
-			boolean hasDependents = ws.curTab.hasDependants(columnName);
+			boolean hasDependents = windowStatus.curTab.hasDependants(columnName);
 			boolean hasCallout = mField.getCallout().length() > 0;
 			
 			div panel=new div();
 			panel.setStyle("height: 330px;overflow: scroll;overflow: auto;");
-			panel.addElement(fillTable(wsc, mField.getColumnName(), mField.getAD_Reference_Value_ID(), request.getRequestURI(),targetBase, hasDependents || hasCallout, page));
+			panel.addElement(fillTable(webSessionContext, mField.getColumnName(), mField.getAD_Reference_Value_ID(), request.getRequestURI(),targetBase, hasDependents || hasCallout, page));
 			
 			//tr tr = new tr().addElement(panel);
 			
 			//  Reset
 			String text = "Reset";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Reset");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Reset");		
 			input resetbtn = new input(input.TYPE_RESET, text, "  "+text);		
 			resetbtn.setID(text);
 			resetbtn.setClass("resetbtn");			
@@ -285,40 +281,40 @@ public class WLookup extends HttpServlet
 			
 			//First Page
 			text = "First";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "First");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "First");		
 			input firstpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
-			firstpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", 1);return false;");
+			firstpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", 1);return false;");
 			firstpgbtn.setID(text);
 			firstpgbtn.setClass("firstpgbtn");
 			
 			//Previous Page
 			text = "Prior";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Prior");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Prior");		
 			input prevpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 			int prevpage = (page == 1) ? 1 : page-1;
-			prevpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", "+prevpage+");return false;");
+			prevpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", "+prevpage+");return false;");
 			prevpgbtn.setID(text);
 			prevpgbtn.setClass("prevpgbtn");
 			
 			//Next Page
 			text = "Next";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Next");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Next");		
 			input nextpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 			int nextpage = (page+1);
-			nextpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", "+nextpage+");return false;");
+			nextpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", "+nextpage+");return false;");
 			nextpgbtn.setID(text);
 			nextpgbtn.setClass("nextpgbtn");
 			
 			//Last Page
 			text = "Last";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Last");		
+			//if (webSessionContext.ctx != null)
+			//	text = Msg.getMsg (webSessionContext.ctx, "Last");		
 			input lastpgbtn = new input(input.TYPE_BUTTON, text, "  "+text);
 			int lastpage=m_recordCount/MAX_LINES + 1;
-			lastpgbtn.setOnClick("startLookup('" + columnName + "', "+AD_Process_ID+", "+ lastpage +");return false;");
+			lastpgbtn.setOnClick("startLookup('" + columnName + "', "+processId+", "+ lastpage +");return false;");
 			lastpgbtn.setID(text);
 			lastpgbtn.setClass("lastpgbtn");
 			
@@ -327,7 +323,7 @@ public class WLookup extends HttpServlet
 			
 			doc.getTable().addElement(new tr(new td(panel).setColSpan(2)));				
 
-			doc.addPopupClose(ws.ctx)[0].addElement("&nbsp;#&nbsp;" + index1 + "-" + index2 + " / " + m_recordCount)
+			doc.addPopupClose(windowStatus.ctx)[0].addElement("&nbsp;#&nbsp;" + index1 + "-" + index2 + " / " + m_recordCount)
 			.addElement(resetbtn)
 			.addElement(firstpgbtn)
 			.addElement(prevpgbtn)

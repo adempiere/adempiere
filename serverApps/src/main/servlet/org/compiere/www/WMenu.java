@@ -134,22 +134,19 @@ public class WMenu extends HttpServlet
 		}
 
 		//  Get Session attributes
-	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-		if (wsc.ctx == null)
-		{
-			WebUtil.createTimeoutPage(request, response, this, null);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
 			return;
-		}
 
 		//  Window
-		int AD_Window_ID = WebUtil.getParameterAsInt(request, "AD_Window_ID");
+		int windowId = WebUtil.getParameterAsInt(request, "AD_Window_ID");
 
 		//  Forward to WWindow
-		if (AD_Window_ID != 0)
+		if (windowId != 0)
 		{
-			log.fine("AD_Window_ID=" + AD_Window_ID);
+			log.fine("AD_Window_ID=" + windowId);
 			//
-			String url = WebEnv.getBaseDirectory("WWindow?AD_Window_ID=" + AD_Window_ID);
+			String url = WebEnv.getBaseDirectory("WWindow?AD_Window_ID=" + windowId);
 			log.fine("Forward to=" + url);
 			//
 			RequestDispatcher rd = getServletContext().getRequestDispatcher(url);
@@ -176,12 +173,9 @@ public class WMenu extends HttpServlet
 		log.fine("doPost - Create Menu");
 		
 		//  Get Session attributes
-	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-		if (wsc == null)
-		{
-			WebUtil.createTimeoutPage(request, response, this, null);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
 			return;
-		}
 		//Added by Rob Klein 4/29/07
 	
 		//Reset WWindow
@@ -199,41 +193,41 @@ public class WMenu extends HttpServlet
 		if (role == null || client == null || org == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, 
-				Msg.getMsg(wsc.ctx, "ParameterMissing"));
+				Msg.getMsg(webSessionContext.ctx, "ParameterMissing"));
 			return;
 		}
 
 		//  Get Info from Context - User, Role, Client
-		int AD_User_ID = Env.getAD_User_ID(wsc.ctx);
-		int AD_Role_ID = Env.getAD_Role_ID(wsc.ctx);
-		int AD_Client_ID = Env.getAD_Client_ID(wsc.ctx);
+		int userId = Env.getAD_User_ID(webSessionContext.ctx);
+		int roleId = Env.getAD_Role_ID(webSessionContext.ctx);
+		int clientId = Env.getAD_Client_ID(webSessionContext.ctx);
 		//  Not available in context yet - Org, Warehouse
-		int AD_Org_ID = -1;
+		int organizationId = -1;
 		int M_Warehouse_ID = -1;
 
 		//  Get latest info from context
 		try
 		{
 			int req_role = Integer.parseInt(role);
-			if (req_role != AD_Role_ID)
+			if (req_role != roleId)
 			{
-				log.fine("AD_Role_ID - changed from " + AD_Role_ID);
-				AD_Role_ID = req_role;
-				Env.setContext(wsc.ctx, "#AD_Role_ID", AD_Role_ID);
+				log.fine("AD_Role_ID - changed from " + roleId);
+				roleId = req_role;
+				Env.setContext(webSessionContext.ctx, "#AD_Role_ID", roleId);
 			}
-			log.fine("AD_Role_ID = " + AD_Role_ID);
+			log.fine("AD_Role_ID = " + roleId);
 			//
 			int req_client = Integer.parseInt(client);
-			if (req_client != AD_Client_ID)
+			if (req_client != clientId)
 			{
-				log.fine("AD_Client_ID - changed from " + AD_Client_ID);
-				AD_Client_ID = req_client;
-				Env.setContext(wsc.ctx, "#AD_Client_ID", AD_Client_ID);
+				log.fine("AD_Client_ID - changed from " + clientId);
+				clientId = req_client;
+				Env.setContext(webSessionContext.ctx, "#AD_Client_ID", clientId);
 			}
-			log.fine("AD_Client_ID = " + AD_Client_ID);
+			log.fine("AD_Client_ID = " + clientId);
 			//
-			AD_Org_ID = Integer.parseInt(org);
-			log.fine("AD_Org_ID = " + AD_Org_ID);
+			organizationId = Integer.parseInt(org);
+			log.fine("AD_Org_ID = " + organizationId);
 			//
 			if (wh.length() > 0)
 			{
@@ -245,25 +239,25 @@ public class WMenu extends HttpServlet
 		{
 			log.log(Level.SEVERE, "Parameter", e);
 			WebUtil.createTimeoutPage(request, response, this, 
-				Msg.getMsg(wsc.ctx, "ParameterMissing"));
+				Msg.getMsg(webSessionContext.ctx, "ParameterMissing"));
 			return;
 		}
 
 		//  Check Login info and set environment
-		wsc.loginInfo = checkLogin (wsc.ctx, AD_User_ID, AD_Role_ID, 
-			AD_Client_ID, AD_Org_ID, M_Warehouse_ID);
-		if (wsc.loginInfo == null)
+		webSessionContext.loginInfo = checkLogin (webSessionContext.ctx, userId, roleId, 
+			clientId, organizationId, M_Warehouse_ID);
+		if (webSessionContext.loginInfo == null)
 		{
 			WebUtil.createErrorPage (request, response, this,  
-				Msg.getMsg(wsc.ctx, "RoleInconsistent"));
+				Msg.getMsg(webSessionContext.ctx, "RoleInconsistent"));
 			return;
 		}
 
 		//  Set cookie for future defaults
 		Properties cProp = WebUtil.getCookieProprties (request);
-		cProp.setProperty(WLogin.P_ROLE, String.valueOf(AD_Role_ID));
-		cProp.setProperty(WLogin.P_CLIENT, String.valueOf(AD_Client_ID));
-		cProp.setProperty(WLogin.P_ORG, String.valueOf(AD_Org_ID));
+		cProp.setProperty(WLogin.P_ROLE, String.valueOf(roleId));
+		cProp.setProperty(WLogin.P_CLIENT, String.valueOf(clientId));
+		cProp.setProperty(WLogin.P_ORG, String.valueOf(organizationId));
 		if (M_Warehouse_ID == -1)
 			cProp.setProperty(WLogin.P_WAREHOUSE, "");
 		else
@@ -273,7 +267,7 @@ public class WMenu extends HttpServlet
 		Timestamp ts = WebUtil.getParameterAsDate (request, WLogin.P_DATE);
 		if (ts == null)
 			ts = new Timestamp(System.currentTimeMillis());
-		Env.setContext(wsc.ctx, "#Date", ts);    //  JDBC format
+		Env.setContext(webSessionContext.ctx, "#Date", ts);    //  JDBC format
 
 
 	//	log.printProperties(System.getProperties(), "System");
@@ -286,7 +280,7 @@ public class WMenu extends HttpServlet
 		if (!cProp.getProperty(WLogin.P_STORE, "N").equals("Y"))
 			cProp.clear();
 
-		WebDoc doc = createPage (request, wsc, AD_Role_ID, AD_User_ID, AD_Client_ID, AD_Org_ID);
+		WebDoc doc = createPage (request, webSessionContext, roleId, userId, clientId, organizationId);
 		//Added by Rob Klein 4/29/07
 		doc.getBody()
 		.addElement(WebUtil.getClearFrame(WebEnv.TARGET_WINDOW));

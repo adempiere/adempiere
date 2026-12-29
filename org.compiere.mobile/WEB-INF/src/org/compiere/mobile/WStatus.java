@@ -55,6 +55,9 @@ public class WStatus extends HttpServlet
 	 */
 	public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		MobileDoc doc = MobileDoc.create ("WStatus Get Request");
 		//
 		MobileUtil.createResponse(request, response, this, null, doc, false);
@@ -66,6 +69,9 @@ public class WStatus extends HttpServlet
 	 */
 	public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		MobileDoc doc = MobileDoc.create ("WStatus Post Request");
 		//
 		MobileUtil.createResponse(request, response, this, null, doc, false);

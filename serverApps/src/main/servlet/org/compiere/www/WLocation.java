@@ -46,6 +46,7 @@ import org.compiere.util.Env;
 import org.compiere.util.Msg;
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
+import org.compiere.util.WebSessionCtx;
 import org.compiere.util.WebUtil;
 
 /**
@@ -111,42 +112,45 @@ public class WLocation extends HttpServlet
 	 */
 	public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.fine("");
 		HttpSession sess = request.getSession();
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (ws == null)
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, null);
 			return;
 		}
 		//  Get Mandatory Parameters
 		String columnName = WebUtil.getParameter (request, "ColumnName");
-		log.info ("ColumnName=" + columnName + " - " + ws.toString());
+		log.info ("ColumnName=" + columnName + " - " + windowStatus.toString());
 		//
-		GridField mField = ws.curTab.getField(columnName);
+		GridField mField = windowStatus.curTab.getField(columnName);
 		log.config("ColumnName=" + columnName
 			+ ", MField=" + mField);
 		if (mField == null || columnName == null
 			|| columnName.equals(""))
 		{
 			WebUtil.createErrorPage(request, response, this,
-				Msg.getMsg(ws.ctx, "ParameterMissing"));
+				Msg.getMsg(windowStatus.ctx, "ParameterMissing"));
 			return;
 		}
 		MLocation location = null;
 		Object value = mField.getValue();
 		if (value != null && value instanceof Integer)
-			location = new MLocation(ws.ctx, ((Integer)value).intValue(),null);
+			location = new MLocation(windowStatus.ctx, ((Integer)value).intValue(),null);
 		else
-			location = new MLocation(ws.ctx, 0,null);
+			location = new MLocation(windowStatus.ctx, 0,null);
 
 		//String targetBase = "parent.WWindow." + WWindow.FORM_NAME + "." + columnName;
 		String targetBase = "opener.WWindow." + WWindow.FORM_NAME + "." + columnName;
                 String action = request.getRequestURI();
 		//  Create Document
 		WebDoc doc = WebDoc.createPopup (mField.getHeader());
-		doc.addPopupClose(ws.ctx);
-		boolean hasDependents = ws.curTab.hasDependants(columnName);
+		doc.addPopupClose(windowStatus.ctx);
+		boolean hasDependents = windowStatus.curTab.hasDependants(columnName);
 		boolean hasCallout = mField.getCallout().length() > 0;
 
 		//  Reset
@@ -158,10 +162,10 @@ public class WLocation extends HttpServlet
 		reset.setOnClick(script);
 		//
 		doc.getTable().addElement(new tr()
-			.addElement(fillForm(ws, action, location, targetBase, hasDependents || hasCallout))
+			.addElement(fillForm(windowStatus, action, location, targetBase, hasDependents || hasCallout))
 			.addElement(reset));
 		//
-		doc.addPopupClose(ws.ctx);
+		doc.addPopupClose(windowStatus.ctx);
 	//	log.trace(log.l6_Database, doc.toString());
 		WebUtil.createResponse (request, response, this, null, doc, true);
 	}   //  doGet
@@ -178,10 +182,13 @@ public class WLocation extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.fine("");
 		HttpSession sess = request.getSession();
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (ws == null)
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, null);
 			return;
@@ -190,7 +197,7 @@ public class WLocation extends HttpServlet
 		String targetBase = "opener.WWindow." + WWindow.FORM_NAME + ".C_Location_ID";
 
 		//  Create Location
-		MLocation location = new MLocation(ws.ctx, C_Location_ID,null);
+		MLocation location = new MLocation(windowStatus.ctx, C_Location_ID,null);
 		log.fine("doPost updating C_Location_ID=" + C_Location_ID + " - " + targetBase);
 
 		location.setAddress1 (WebUtil.getParameter(request, P_ADDRESS1));
@@ -204,7 +211,7 @@ public class WLocation extends HttpServlet
                 System.out.println("location =========== "+location);
 		//  Document
 		WebDoc doc = WebDoc.createPopup ("WLocation");
-		doc.addPopupClose(ws.ctx);
+		doc.addPopupClose(windowStatus.ctx);
 
 		//  Save Location
 		location.saveEx();

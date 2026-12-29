@@ -16,6 +16,7 @@
  *****************************************************************************/
 package org.compiere.util;
 
+import java.io.IOException;
 import java.io.Serializable;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -23,8 +24,11 @@ import java.util.Enumeration;
 import java.util.Locale;
 import java.util.Properties;
 
+import javax.servlet.ServletException;
 import javax.servlet.ServletContext;
+import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 
 import org.compiere.model.MClient;
@@ -416,6 +420,38 @@ public class WebSessionCtx implements Serializable
 		quantityFormat = DisplayType.getNumberFormat(DisplayType.Quantity, language);
 	}	//	setLanguage
 	
+	/**
+	 * 	Check if the session is authenticated
+	 *	@return true if a session id is present
+	 */
+	public boolean isAuthenticated()
+	{
+		return ctx != null && ctx.getProperty("#AD_Session_ID") != null;
+	} // isAuthenticated
+
+	/**
+	 *  Require an authenticated web session, showing a timeout page otherwise
+	 *	@param request request
+	 *	@param response response
+	 *	@param servlet servlet
+	 *	@return web session context, or null if a timeout page was created
+	 *	@throws ServletException
+	 *	@throws IOException
+	 */
+	public static WebSessionCtx requireAuthenticated (HttpServletRequest request,
+		HttpServletResponse response, HttpServlet servlet)
+		throws ServletException, IOException
+	{
+		HttpSession httpSession = request.getSession(false);
+		WebSessionCtx webSessionContext = httpSession == null ? null
+			: (WebSessionCtx)httpSession.getAttribute(NAME);
+		if (webSessionContext == null || !webSessionContext.isAuthenticated())
+		{
+			WebUtil.createTimeoutPage(request, response, servlet, null);
+			return null;
+		}
+		return webSessionContext;
+	}   //  requireAuthenticated
 	/**
 	 * 	String representation
 	 *	@return Session + count

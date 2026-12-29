@@ -61,12 +61,15 @@ public void init(ServletConfig config) throws ServletException
 
 public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
     HttpSession sess = request.getSession(false);
-    WWindowStatus ws = null;
+    WWindowStatus windowStatus = null;
 	WebSessionCtx wsc = WebSessionCtx.get(request);
 
 	if (sess != null)
-		ws = WWindowStatus.get(request);
+		windowStatus = WWindowStatus.get(request);
 
 
 	if (wsc == null )
@@ -80,21 +83,24 @@ public void doGet(HttpServletRequest request, HttpServletResponse response) thro
         String pTab = request.getParameter(P_Tab);
         
 		if (pTab!=null && pTab.equals("FindAdv")) {
-     	   body.addElement(createPageFindAdv(request, response, ws));
+     	   body.addElement(createPageFindAdv(request, response, windowStatus));
         } else {
-     	   body.addElement(createPageFind(request, response, ws));
+     	   body.addElement(createPageFind(request, response, windowStatus));
         }
 		
 		WebUtil.createResponse (request, response, this, null, doc, true);
 	}
 public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
     HttpSession sess = request.getSession(false);
-    WWindowStatus ws = null;
+    WWindowStatus windowStatus = null;
 	WebSessionCtx wsc = WebSessionCtx.get(request);
 
 	if (sess != null)
-		ws = WWindowStatus.get(request);
+		windowStatus = WWindowStatus.get(request);
 	if (wsc == null )
 	{
 		WebUtil.createTimeoutPage(request, response, this,  null);
@@ -105,9 +111,9 @@ public void doPost(HttpServletRequest request, HttpServletResponse response) thr
 	body body = doc.getBody();
    
 	if (pTab!=null && pTab.equals("FindAdv")) {
-	   body.addElement(createPageFindAdv(request, response, ws));
+	   body.addElement(createPageFindAdv(request, response, windowStatus));
 	} else {
-	   body.addElement(createPageFind(request, response, ws));
+	   body.addElement(createPageFind(request, response, windowStatus));
 	}
 	WebUtil.createResponse (request, response, this, null, doc, true);
 }

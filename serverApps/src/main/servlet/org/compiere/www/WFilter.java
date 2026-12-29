@@ -120,11 +120,13 @@ public final class WFilter implements javax.servlet.Filter
 		}
 		
 		//  Get URI
-		String uri = "";
+		String requestUri = "";
+		String servletPath = "";
 		if (request instanceof HttpServletRequest)
 		{
-			HttpServletRequest req = (HttpServletRequest)request;
-			uri = req.getRequestURI();
+			HttpServletRequest httpServletRequest = (HttpServletRequest)request;
+			requestUri = httpServletRequest.getRequestURI();
+			servletPath = httpServletRequest.getServletPath();
 		}
 		
 		
@@ -132,30 +134,46 @@ public final class WFilter implements javax.servlet.Filter
 		//  Ignore static content
 		boolean check = true;
 		if (sessionID == null)
-				if(uri.endsWith("index.html")
-					|| uri.endsWith("cmd.html")
-					|| uri.endsWith("menu.html")
-					|| uri.endsWith("menu.js")
-					|| uri.endsWith("window.html")
-					|| uri.endsWith("Logo.gif")
-					|| uri.endsWith("standard.js")
-					|| uri.endsWith("standard.css")					
-					|| uri.endsWith("calendar-blue.css")
-					|| uri.endsWith("table.css")
-					|| uri.endsWith("table.js")
-					|| uri.endsWith("calendar.js")
-					//|| uri.endsWith("calendar-setup.js")
-					|| uri.endsWith("calendar-en.js")
-					|| uri.endsWith("window.css")
-					|| uri.endsWith("window.js")					
-					|| uri.endsWith("WLogin"))
-					;
-				else
-					pass = false;
-		else if (!uri.startsWith(WebEnv.DIR_BASE)      //  not requesting /adempiere/...
-			|| uri.endsWith(".gif") || uri.endsWith(".jpg") || uri.endsWith(".png") 
-			|| uri.endsWith(".html") || uri.endsWith(".css")
-			|| uri.endsWith(".js"))
+		{
+			//  Reject path parameters (e.g. /WWindow;WLogin) - servlet mapping
+			//  ignores them, but getRequestURI() does not
+			if (requestUri.indexOf(';') >= 0)
+				pass = false;
+			else if (servletPath.equals("/index.html")
+					|| servletPath.equals("/cmd.html")
+					|| servletPath.equals("/menu.html")
+					|| servletPath.equals("/menu.js")
+					|| servletPath.equals("/window.html")
+					|| servletPath.equals("/Logo.gif")
+					|| servletPath.equals("/standard.js")
+					|| servletPath.equals("/standard.css")
+					|| servletPath.equals("/calendar-blue.css")
+					|| servletPath.equals("/table.css")
+					|| servletPath.equals("/table.js")
+					|| servletPath.equals("/calendar.js")
+					//|| servletPath.equals("/calendar-setup.js")
+					|| servletPath.equals("/calendar-en.js")
+					|| servletPath.equals("/window.css")
+					|| servletPath.equals("/window.js")
+					|| servletPath.equals("/js/window.js")
+					|| servletPath.equals("/js/calendar.js")
+					|| servletPath.equals("/js/table.js")
+					|| servletPath.equals("/js/standard.js")
+					|| servletPath.equals("/lang/calendar-en.js")
+					|| servletPath.equals("/css/standard.css")
+					|| servletPath.equals("/css/calendar-blue.css")
+					|| servletPath.equals("/css/table.css")
+					|| servletPath.equals("/css/window.css")
+					|| servletPath.equals("/css/popup.css")
+					|| servletPath.equals("/WLogin"))
+				;
+			else
+				pass = false;
+		}
+		else if (!requestUri.startsWith(WebEnv.DIR_BASE)      //  not requesting /adempiere/...
+			|| requestUri.endsWith(".gif") || requestUri.endsWith(".jpg") || requestUri.endsWith(".png") 
+			|| requestUri.endsWith(".html") || requestUri.endsWith(".css")
+			|| requestUri.endsWith(".js"))
 			check = false;		
 		else
 			;
@@ -181,11 +199,11 @@ public final class WFilter implements javax.servlet.Filter
 				String name = (String)en.nextElement();
 				sb.append(" - ").append(name).append("=").append(request.getParameter(name));
 			}
-			if (uri.endsWith("WWindowStatus"))
+			if (requestUri.endsWith("WWindowStatus"))
 				pass = false;
 		}
 		if (pass && check)
-			log.info("Start " + uri + sb.toString());
+			log.info("Start " + requestUri + sb.toString());
 
 		//  Timing
 		long myTime = 0l;
@@ -197,12 +215,12 @@ public final class WFilter implements javax.servlet.Filter
 			chain.doFilter(request, response);
 		else
 		{
-			//log.warning("Rejected " + uri);
+			//log.warning("Rejected " + requestUri);
 			//String msg = "Error: Access Rejected";
 			//WebDoc doc = WebDoc.create (msg);
 			//	Body
 			//body b = doc.getBody();
-			//b.addElement(new p(uri, AlignType.CENTER));
+			//b.addElement(new p(requestUri, AlignType.CENTER));
 			//	fini
 			//response.setContentType("text/html");
 			//PrintWriter out = new PrintWriter (response.getOutputStream());
@@ -217,7 +235,7 @@ public final class WFilter implements javax.servlet.Filter
 		{
 			if (m_timing)
 				myTime = System.currentTimeMillis() - myTime;
-			log.info("End   " + uri + "| " + (m_timing ? String.valueOf(myTime) : null));
+			log.info("End   " + requestUri + "| " + (m_timing ? String.valueOf(myTime) : null));
 		}
 		
 	}   //  doFilter

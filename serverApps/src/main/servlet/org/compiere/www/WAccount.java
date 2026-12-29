@@ -64,16 +64,19 @@ public class WAccount extends HttpServlet
 	public void doGet (HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.config( "WAccount.doGet");
 		WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (wsc == null || ws == null)
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (wsc == null || windowStatus == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, null);
 			return;
 		}
 		String columnName = WebUtil.getParameter (request, "ColumnName");
-		GridField mField = ws.curTab.getField(columnName);
+		GridField mField = windowStatus.curTab.getField(columnName);
 		log.config(" ColumnName=" + columnName + ", MField=" + mField.toString());
 		if (mField == null  || columnName == null ||  columnName.equals(""))
 		{
@@ -86,7 +89,7 @@ public class WAccount extends HttpServlet
 		WebDoc doc = WebDoc.create (mField.getHeader());
 		body body = doc.getBody();
 		body.setOnBlur("self.focus();");
-		body.addElement(fillTable(ws, mField, target));
+		body.addElement(fillTable(windowStatus, mField, target));
 
 		button reset = new button();
 		reset.addElement("Reset");               

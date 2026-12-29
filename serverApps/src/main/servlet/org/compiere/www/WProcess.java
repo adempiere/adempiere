@@ -122,24 +122,20 @@ public class WProcess extends HttpServlet
 	{
 		//  Get Session attributes
 		
-	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-		//Modified by Rob Klein 4/29/07
-	  	WWindowStatus ws = WWindowStatus.get(request);
-		if (wsc == null)
-		{
-			WebUtil.createTimeoutPage(request, response, this, null);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
 			return;
-		}
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 				
 		WebDoc doc = null;
 		//  Get Parameter: Menu_ID
 		//Modified by Rob Klein 4/29/07
-		int AD_Menu_ID = WebUtil.getParameterAsInt(request, "AD_Menu_ID");		
+		int menuId = WebUtil.getParameterAsInt(request, "AD_Menu_ID");		
 		String fileName = WebUtil.getParameter(request, "File");
-		if (AD_Menu_ID > 0)
+		if (menuId > 0)
 		{
 			
-			doc = createParameterPage(wsc, AD_Menu_ID,0,0,0,0,null,null);
+			doc = createParameterPage(webSessionContext, menuId,0,0,0,0,null,null);
 		}
 		//else if (fileName!=null)
 		//{			
@@ -152,20 +148,20 @@ public class WProcess extends HttpServlet
 		//}
 		else
 		{
-			int AD_Process_ID = WebUtil.getParameterAsInt(request, "AD_Process_ID");			
-			int AD_Window_ID = WebUtil.getParameterAsInt(request, "AD_Window_ID");
-			int AD_Table_ID = WebUtil.getParameterAsInt(request, "AD_Table_ID");
-			int AD_Record_ID = WebUtil.getParameterAsInt(request, "AD_Record_ID");
+			int processId = WebUtil.getParameterAsInt(request, "AD_Process_ID");			
+			int windowId = WebUtil.getParameterAsInt(request, "AD_Window_ID");
+			int tableId = WebUtil.getParameterAsInt(request, "AD_Table_ID");
+			int recordId = WebUtil.getParameterAsInt(request, "AD_Record_ID");
 			String columnName = WebUtil.getParameter(request, "columnName");
-			int AD_Tab_ID = WebUtil.getParameterAsInt(request, "AD_Tab_ID");
-			if (AD_Process_ID == 0)
+			int tabId = WebUtil.getParameterAsInt(request, "AD_Tab_ID");
+			if (processId == 0)
 			{
 				WebUtil.createErrorPage(request, response, this, "No Process");
 				return;
 			}
 			
-			doc = createParameterPage(wsc, AD_Process_ID,AD_Window_ID,AD_Table_ID,AD_Record_ID,1,
-					columnName,ws.curTab);
+			doc = createParameterPage(webSessionContext, processId,windowId,tableId,recordId,1,
+					columnName,windowStatus.curTab);
 			
 		}
 		if (doc == null)
@@ -188,27 +184,24 @@ public class WProcess extends HttpServlet
 		throws ServletException, IOException
 	{
 		//  Get Session attributes
-	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-		if (wsc == null)
-		{
-			WebUtil.createTimeoutPage(request, response, this, null);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
 			return;
-		}
-		int AD_Process_ID = WebUtil.getParameterAsInt(request, "AD_Process_ID");
+		int processId = WebUtil.getParameterAsInt(request, "AD_Process_ID");
 		//Modified by Rob Klein 4/29/07
-		int AD_Window_ID = WebUtil.getParameterAsInt(request, "AD_Window_ID");
-		int AD_Table_ID = WebUtil.getParameterAsInt(request, "AD_Table_ID");
-		int AD_Record_ID = WebUtil.getParameterAsInt(request, "AD_Record_ID");		
+		int windowId = WebUtil.getParameterAsInt(request, "AD_Window_ID");
+		int tableId = WebUtil.getParameterAsInt(request, "AD_Table_ID");
+		int recordId = WebUtil.getParameterAsInt(request, "AD_Record_ID");		
 		
 		
-		if (AD_Process_ID == 0)
+		if (processId == 0)
 		{
 			WebUtil.createErrorPage(request, response, this, "No Process");
 			return;
 		}
 		//Modified by Rob Klein 6/01/07
 		//WebDoc doc = createProcessPage(request, AD_Process_ID, AD_Window_ID);
-		createProcessPage(request, response, AD_Process_ID, AD_Window_ID);
+		createProcessPage(request, response, processId, windowId);
 		//
 		
 	}   //  doPost

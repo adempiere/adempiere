@@ -166,13 +166,10 @@ public class WWindow extends HttpServlet
 		//  Get Session attributes
 		MobileDoc doc = null;
 		sess = request.getSession();
-		MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (wsc == null)
-		{
-			MobileUtil.createTimeoutPage(request, response, this, null);
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-		}
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 
 		String line = request.getParameter("record");
 		int lineNo = -1;
@@ -180,9 +177,9 @@ public class WWindow extends HttpServlet
 			lineNo = Integer.parseInt(line);
 		if ( lineNo != -1 )
 		{
-			ws.curTab.navigate(lineNo);
-			ws.curTab.setSingleRow(true);
-			doc = getSR_Form (request.getRequestURI(), wsc, ws);
+			windowStatus.curTab.navigate(lineNo);
+			windowStatus.curTab.setSingleRow(true);
+			doc = getSR_Form (request.getRequestURI(), mobileSessionContext, windowStatus);
 			//
 			log.fine("Fini");
 		//	log.trace(log.l6_Database, doc.toString());
@@ -195,8 +192,8 @@ public class WWindow extends HttpServlet
 		String strSQL=MobileUtil.getParameter(request, "txtSQL");
 		if ( "edit".equals(action) )
 		{
-			ws.setRO(false);
-			doc = getSR_Form (request.getRequestURI(), wsc, ws);
+			windowStatus.setRO(false);
+			doc = getSR_Form (request.getRequestURI(), mobileSessionContext, windowStatus);
 			//
 			log.fine("Fini");
 		//	log.trace(log.l6_Database, doc.toString());
@@ -206,10 +203,10 @@ public class WWindow extends HttpServlet
 		else if ("insert".equals(action )) 
 		{
 
-			if (!ws.curTab.dataNew(false))
-				ws.curTab.dataIgnore();
-			ws.setRO(false);
-			doc = getSR_Form (request.getRequestURI(), wsc, ws);
+			if (!windowStatus.curTab.dataNew(false))
+				windowStatus.curTab.dataIgnore();
+			windowStatus.setRO(false);
+			doc = getSR_Form (request.getRequestURI(), mobileSessionContext, windowStatus);
 			//
 			log.fine("Fini");
 		//	log.trace(log.l6_Database, doc.toString());
@@ -219,11 +216,11 @@ public class WWindow extends HttpServlet
 		}
 		else if ("list".equals(action))
 		{
-			ws.setRO(true);
-			ws.curTab.setSingleRow(false);
-			ws.curTab.query(false);
-			ws.curTab.navigate(0);
-			doc = getMR_Form(request.getRequestURI(), wsc, ws, ws.curTab.getTabLevel() == 0);
+			windowStatus.setRO(true);
+			windowStatus.curTab.setSingleRow(false);
+			windowStatus.curTab.query(false);
+			windowStatus.curTab.navigate(0);
+			doc = getMR_Form(request.getRequestURI(), mobileSessionContext, windowStatus, windowStatus.curTab.getTabLevel() == 0);
 			MobileUtil.createResponse (request, response, this, null, doc, false);
 			return;
 		}
@@ -245,29 +242,29 @@ public class WWindow extends HttpServlet
 				query.addRestriction(strSQL);
 			}
 
-				ws.setRO(true);
-				ws.curTab.setSingleRow(false);
-				ws.curTab.setQuery(query);
-				ws.curTab.query(false);
-				ws.curTab.navigate(0);
-				doc = getMR_Form(request.getRequestURI(), wsc, ws, ws.curTab.getTabLevel() == 0);
+				windowStatus.setRO(true);
+				windowStatus.curTab.setSingleRow(false);
+				windowStatus.curTab.setQuery(query);
+				windowStatus.curTab.query(false);
+				windowStatus.curTab.navigate(0);
+				doc = getMR_Form(request.getRequestURI(), mobileSessionContext, windowStatus, windowStatus.curTab.getTabLevel() == 0);
 				MobileUtil.createResponse (request, response, this, null, doc, false);
 				return;
 			
 		}
 		else if ("previous".equals(action))
 		{
-			int curTabLevel = ws.curTab.getTabLevel();
-			ws.setRO(true);
-			ws.curTab.setSingleRow(true);
-			while ( curTabLevel <= ws.curTab.getTabLevel() )
+			int curTabLevel = windowStatus.curTab.getTabLevel();
+			windowStatus.setRO(true);
+			windowStatus.curTab.setSingleRow(true);
+			while ( curTabLevel <= windowStatus.curTab.getTabLevel() )
 			{
-				ws.curTab = ws.mWindow.getTab(ws.curTab.getTabNo()-1);
+				windowStatus.curTab = windowStatus.mWindow.getTab(windowStatus.curTab.getTabNo()-1);
 			}
 
-			ws.curTab.dataRefresh();
+			windowStatus.curTab.dataRefresh();
 
-			doc = getSR_Form(request.getRequestURI(), wsc, ws);
+			doc = getSR_Form(request.getRequestURI(), mobileSessionContext, windowStatus);
 			MobileUtil.createResponse (request, response, this, null, doc, false);
 			return;
 		}
@@ -278,45 +275,45 @@ public class WWindow extends HttpServlet
 			tabNo = Integer.parseInt(tab);
 		if ( tabNo != -1)
 		{
-			ws.mWindow.initTab(tabNo);
-			ws.curTab = ws.mWindow.getTab(tabNo);				
-			ws.curTab.query(false);
-			ws.curTab.navigate(0);
-			ws.curTab.setSingleRow(false);
-			ws.setRO(true);
+			windowStatus.mWindow.initTab(tabNo);
+			windowStatus.curTab = windowStatus.mWindow.getTab(tabNo);				
+			windowStatus.curTab.query(false);
+			windowStatus.curTab.navigate(0);
+			windowStatus.curTab.setSingleRow(false);
+			windowStatus.setRO(true);
 			
-			doc = getMR_Form (request.getRequestURI(), wsc, ws, false);
+			doc = getMR_Form (request.getRequestURI(), mobileSessionContext, windowStatus, false);
 			MobileUtil.createResponse(request, response, this, null, doc, false);
 			return;
 		}
 
 		//  Parameter: AD_Window_ID
-		int AD_Window_ID = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
+		int windowId = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
 		//  Get Parameter: Menu_ID
-		int AD_Menu_ID = MobileUtil.getParameterAsInt(request, "AD_Menu_ID");
+		int menuId = MobileUtil.getParameterAsInt(request, "AD_Menu_ID");
 		
 		
-		log.info("AD_Window_ID=" + AD_Window_ID
-			+ "; AD_Menu_ID=" + AD_Menu_ID);
+		log.info("AD_Window_ID=" + windowId
+			+ "; AD_Menu_ID=" + menuId);
 		
 		String TableName = null;
 		//Check to see if Zoom
-		int AD_Record_ID = MobileUtil.getParameterAsInt(request, "AD_Record_ID");
-		int AD_Table_ID = MobileUtil.getParameterAsInt(request, "AD_Table_ID");
-		if (AD_Record_ID != 0 || AD_Table_ID != 0){		
+		int recordId = MobileUtil.getParameterAsInt(request, "AD_Record_ID");
+		int tableId = MobileUtil.getParameterAsInt(request, "AD_Table_ID");
+		if (recordId != 0 || tableId != 0){		
 			
-			AD_Window_ID = 0;
+			windowId = 0;
 			int PO_Window_ID = 0;
 			String sql = "SELECT TableName, AD_Window_ID, PO_Window_ID FROM AD_Table WHERE AD_Table_ID=?";
 			try
 			{
 				PreparedStatement pstmt = DB.prepareStatement(sql, null);
-				pstmt.setInt(1, AD_Table_ID);
+				pstmt.setInt(1, tableId);
 				ResultSet rs = pstmt.executeQuery();
 				if (rs.next())
 				{
 					TableName = rs.getString(1);
-					AD_Window_ID = rs.getInt(2);
+					windowId = rs.getInt(2);
 					PO_Window_ID = rs.getInt(3);
 				}
 				rs.close();
@@ -327,7 +324,7 @@ public class WWindow extends HttpServlet
 				log.log(Level.SEVERE, sql, e);
 			}
 			
-			if (TableName == null || AD_Window_ID == 0){
+			if (TableName == null || windowId == 0){
 				doc = MobileDoc.createPopup ("No Context");			
 			}
 			
@@ -335,61 +332,61 @@ public class WWindow extends HttpServlet
 			boolean isSOTrx = true;
 			if (PO_Window_ID != 0)
 			{
-				String whereClause = TableName + "_ID=" + AD_Record_ID;
+				String whereClause = TableName + "_ID=" + recordId;
 				isSOTrx = DB.isSOTrx(TableName, whereClause);
 				if (!isSOTrx)
-					AD_Window_ID = PO_Window_ID;
+					windowId = PO_Window_ID;
 			}
 		}	
 		
 
-		if (ws != null)
+		if (windowStatus != null)
 		{
-			int WindowNo = ws.mWindow.getWindowNo();
-			log.fine("Disposing - WindowNo=" + WindowNo + ", ID=" + ws.mWindow.getAD_Window_ID());
-			ws.mWindow.dispose();
-			Env.clearWinContext(wsc.ctx, WindowNo);
+			int WindowNo = windowStatus.mWindow.getWindowNo();
+			log.fine("Disposing - WindowNo=" + WindowNo + ", ID=" + windowStatus.mWindow.getAD_Window_ID());
+			windowStatus.mWindow.dispose();
+			Env.clearWinContext(mobileSessionContext.ctx, WindowNo);
 		}
 			
 		
 		/**
 		 *  New Window data
 		 */
-		GridWindowVO mWindowVO = GridWindowVO.create (wsc.ctx, s_WindowNo++, AD_Window_ID, AD_Menu_ID);
+		GridWindowVO mWindowVO = GridWindowVO.create (mobileSessionContext.ctx, s_WindowNo++, windowId, menuId);
 		if (mWindowVO == null)
 		{
-			String msg = Msg.translate(wsc.ctx, "AD_Window_ID") + " "
-				+ Msg.getMsg(wsc.ctx, "NotFound") + ", ID=" + AD_Window_ID + "/" + AD_Menu_ID;
+			String msg = Msg.translate(mobileSessionContext.ctx, "AD_Window_ID") + " "
+				+ Msg.getMsg(mobileSessionContext.ctx, "NotFound") + ", ID=" + windowId + "/" + menuId;
 			MobileUtil.createErrorPage(request, response, this, msg);
 			sess.setAttribute(WWindowStatus.NAME, null);
 			return;
 		}
 		//  Create New Window
-		ws = new WWindowStatus(mWindowVO);
-		sess.setAttribute(WWindowStatus.NAME, ws);
+		windowStatus = new WWindowStatus(mWindowVO);
+		sess.setAttribute(WWindowStatus.NAME, windowStatus);
 
 		//  Query
-		if (AD_Record_ID != 0 || AD_Table_ID != 0){ //If Zoom
-			ws.mWindow.initTab(ws.curTab.getTabNo());
-			ws.curTab.setQuery(MQuery.getEqualQuery(TableName + "_ID", AD_Record_ID));
-			ws.curTab.query(false);
+		if (recordId != 0 || tableId != 0){ //If Zoom
+			windowStatus.mWindow.initTab(windowStatus.curTab.getTabNo());
+			windowStatus.curTab.setQuery(MQuery.getEqualQuery(TableName + "_ID", recordId));
+			windowStatus.curTab.query(false);
 		} else {
-			ws.mWindow.initTab(ws.curTab.getTabNo());
-			ws.curTab.query(ws.mWindow.isTransaction());
-			ws.curTab.navigate(0);
-			ws.curTab.setSingleRow(false);
+			windowStatus.mWindow.initTab(windowStatus.curTab.getTabNo());
+			windowStatus.curTab.query(windowStatus.mWindow.isTransaction());
+			windowStatus.curTab.navigate(0);
+			windowStatus.curTab.setSingleRow(false);
 		}
 
 		/**
 		 *  Build Page
 		 */
 		//  Create Single/Multi Row
-		if (ws.curTab.isSingleRow())
-			doc = getSR_Form (request.getRequestURI(), wsc, ws);
+		if (windowStatus.curTab.isSingleRow())
+			doc = getSR_Form (request.getRequestURI(), mobileSessionContext, windowStatus);
 		else
-			doc = getMR_Form (request.getRequestURI(), wsc, ws, true);
+			doc = getMR_Form (request.getRequestURI(), mobileSessionContext, windowStatus, true);
 
-		ws.setRO(true);
+		windowStatus.setRO(true);
 		MobileUtil.createResponse(request, response, this, null, doc, false);
 		log.fine("Closed");
 	}   //  doGet
@@ -408,14 +405,13 @@ public class WWindow extends HttpServlet
 	{
 		MobileEnv.dump(request);
 		//  Get Session Info
-	  	MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (wsc == null || ws == null)
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus == null)
 		{
-			if (wsc == null)
-				MobileUtil.createTimeoutPage(request, response, this, "No Context");
-			else
-				doGet(request, response);
+			doGet(request, response);
 			return;
 		}
 		
@@ -428,25 +424,25 @@ public class WWindow extends HttpServlet
 		//	Changed Column
 		if (column != null && column.length() > 0)
 		{
-			updateFields(request, wsc, ws);
+			updateFields(request, mobileSessionContext, ws);
 		}
 		else	//	Exit & Commands
 		{
 			if (p_cmd.equals("Exit"))
 			{
-				MSession cSession = MSession.get(wsc.ctx, false);
+				MSession cSession = MSession.get(mobileSessionContext.ctx, false);
 				if (cSession != null)
 					cSession.logout();
 				WebUtil.createLoginPage(request, response, this, ws.ctx, "Exit");
 				return;
 			}
-			executeCommand(request, p_cmd, wsc, ws);
+			executeCommand(request, p_cmd, mobileSessionContext, ws);
 		}
 		*/
 		
-		executeSave(request, wsc, ws);
+		executeSave(request, mobileSessionContext, windowStatus);
 
-		MobileDoc doc = getSR_Form (request.getRequestURI(), wsc, ws);
+		MobileDoc doc = getSR_Form (request.getRequestURI(), mobileSessionContext, windowStatus);
 		
 		MobileUtil.createResponseFragment(request, response, this, null, doc);
 		log.fine("Closed");

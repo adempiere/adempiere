@@ -83,30 +83,32 @@ public class WZoom extends HttpServlet
 		throws ServletException, IOException
 	{
 		log.info("From " + request.getRemoteHost() + " - " + request.getRemoteAddr());
-		HttpSession session = request.getSession(false);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		WebDoc doc = null;
-		if (session == null || ws == null)
+		if (windowStatus == null)
 		{
 			doc = WebDoc.createPopup ("No Context");
-			doc.addPopupClose(ws.ctx);
+			doc.addPopupClose(windowStatus.ctx);
 		}
 		else
 		{
 			String error = null;
-			int AD_Record_ID = WebUtil.getParameterAsInt(request, P_Record_ID);
-			int AD_Table_ID = WebUtil.getParameterAsInt(request, P_Table_ID);
-			if (AD_Record_ID == 0 || AD_Table_ID == 0)
+			int recordId = WebUtil.getParameterAsInt(request, P_Record_ID);
+			int tableId = WebUtil.getParameterAsInt(request, P_Table_ID);
+			if (recordId == 0 || tableId == 0)
 			{
 				doc = WebDoc.createPopup ("Invalid Record ID or Table ID");
-				doc.addPopupClose(ws.ctx);
+				doc.addPopupClose(windowStatus.ctx);
 			}
 			else
 			{
 				
 			
-			doc = createPage (ws.ctx, request,AD_Record_ID,
-					AD_Table_ID);
+			doc = createPage (windowStatus.ctx, request,recordId,
+					tableId);
 			}
 		}
 		//
@@ -124,8 +126,9 @@ public class WZoom extends HttpServlet
 		throws ServletException, IOException
 	{
 		
-		HttpSession sess = request.getSession(false);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = null;
 		//		
 			doc = WebDoc.create ("Help - Post Not Implemented");

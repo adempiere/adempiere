@@ -28,6 +28,7 @@ import org.compiere.util.CLogger;
 import org.compiere.util.Env;
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
+import org.compiere.util.WebSessionCtx;
 import org.compiere.util.WebUtil;
 
 /**
@@ -63,11 +64,14 @@ public class WTest extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.fine("doGet");
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		//
 		WebDoc doc = null;
-		if (ws == null)
+		if (windowStatus == null)
 		{
 			doc = WebDoc.createPopup("No Context");
 			//Modified by Rob Klein 4/29/07
@@ -86,6 +90,9 @@ public class WTest extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.createPopup ("Test - Post - Not Implemented");
 		WebUtil.createResponse(request, response, this, null, doc, false);
 	}   //  doPost

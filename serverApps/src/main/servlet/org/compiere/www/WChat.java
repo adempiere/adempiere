@@ -83,19 +83,22 @@ public class WChat extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.fine("doGet");
 		WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		//
 		WebDoc doc = null;
-		if (ws == null)
+		if (windowStatus == null)
 		{
 			doc = WebDoc.createPopup("No Context");			
 			doc.addPopupClose(wsc.ctx);
 		}
 		else
 		{	
-			doc = CreateChatPage (ws, wsc, doc, 0 );		
+			doc = CreateChatPage (windowStatus, wsc, doc, 0 );		
 		}		
 		//
 		WebUtil.createResponse(request, response, this, null, doc, false);
@@ -107,22 +110,25 @@ public class WChat extends HttpServlet
 	 */
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
-	{		
+	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = null;
 		
 		WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);		
+		WWindowStatus windowStatus = WWindowStatus.get(request);		
 		
 		String data = WebUtil.getParameter(request, "chatinput");
 		int CM_ChatID = WebUtil.getParameterAsInt(request, "CM_ChatID");
-		int AD_Table_ID = WebUtil.getParameterAsInt(request, "AD_Table_ID");
+		int tableId = WebUtil.getParameterAsInt(request, "AD_Table_ID");
 		int record_ID = WebUtil.getParameterAsInt(request, "record_ID");
 		String description = WebUtil.getParameter(request, "description");
 		
 		if (data != null && data.length() > 0)
 		{		
 			if (CM_ChatID == 0){		
-				m_chat = new MChat (wsc.ctx, AD_Table_ID, record_ID, description, null);
+				m_chat = new MChat (wsc.ctx, tableId, record_ID, description, null);
 				m_chat.saveEx();
 			}			
 			MChatEntry entry = new MChatEntry(m_chat, data);
@@ -130,7 +136,7 @@ public class WChat extends HttpServlet
 						
 		}	//	data to be saved
 		
-		doc = CreateChatPage (ws, wsc, doc, m_chat.getCM_Chat_ID());
+		doc = CreateChatPage (windowStatus, wsc, doc, m_chat.getCM_Chat_ID());
 		WebUtil.createResponse(request, response, this, null, doc, false);
 	}   //  doPost
 	/**
