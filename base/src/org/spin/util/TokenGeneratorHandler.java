@@ -95,7 +95,7 @@ public class TokenGeneratorHandler {
      * @throws Exception
      */
     public boolean validateToken(String tokenType, String token, int userId) throws Exception {
-    	return getTokenGenerator(tokenType).validateToken(token, userId);
+    	return getTokenGenerator(tokenType).validateToken(tokenType, token, userId);
     }
     
     /**

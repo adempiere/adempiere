@@ -23,7 +23,9 @@
 
 package org.adempiere.webui.panel;
 
+import java.sql.Timestamp;
 import java.util.Properties;
+import io.vavr.control.Try;
 
 import org.adempiere.webui.LayoutUtils;
 import org.adempiere.webui.apps.AEnv;
@@ -33,16 +35,21 @@ import org.adempiere.webui.component.Textbox;
 import org.adempiere.webui.component.Window;
 import org.adempiere.webui.theme.ITheme;
 import org.adempiere.webui.theme.ThemeManager;
+import org.adempiere.exceptions.AdempiereException;
 import org.adempiere.webui.util.BrowserToken;
 import org.adempiere.webui.util.UserPreference;
 import org.adempiere.webui.window.LoginWindow;
 import org.compiere.model.MSession;
 import org.compiere.model.MUser;
+import org.compiere.model.Query;
+import org.adempiere.exceptions.DBException;
 import org.compiere.util.Env;
 import org.compiere.util.KeyNamePair;
 import org.compiere.util.Language;
 import org.compiere.util.Login;
 import org.compiere.util.Msg;
+import org.compiere.util.Trx;
+import org.spin.model.MADToken;
 import org.spin.model.MADTokenDefinition;
 import org.spin.util.TokenGeneratorHandler;
 import org.zkoss.lang.Strings;
@@ -91,6 +98,10 @@ public class NewPassPanel extends Window implements EventListener
     private LoginWindow 	wndLogin;
     /** AD_User_ID				*/
     private int 			userId;
+    /** URL reset token captured in init() */
+    private String 			resetToken;
+    /** Whether the URL reset token was valid when init() ran; re-checked in validateLogin() */
+    private boolean 		resetTokenValid;
 
     public NewPassPanel(Properties ctx, LoginWindow loginWindow)
     {
@@ -139,22 +150,31 @@ public class NewPassPanel extends Window implements EventListener
     		lblMsgToken = new Label();
 			lblMsgToken.setId("lblMsgToken");
 			lblMsgToken.setStyle("Color:red; text-align:center;");
-			lblMsgToken.setValue("Token Not Valid");
 			String token = Executions.getCurrent().getParameter("token");
 	 		String userId = Executions.getCurrent().getParameter("userId");
 	    	if(userId != null) {
 	    		this.userId = Integer.parseInt(userId); 
 	    	}
 	    	 
-			if(token == null 
-					|| !TokenGeneratorHandler.getInstance().validateToken(MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, token,this.userId)) {
-				tr = new Tr();
-				tr.setId("Message");
-				table.appendChild(tr);
-				td = new Td();
+			this.resetToken = token;
+			boolean tokenValid = false;
+			if (token != null) {
+				try {
+					tokenValid = TokenGeneratorHandler.getInstance().validateToken(MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, token,this.userId);
+				} catch (Exception e) {
+					tokenValid = false;
+				}
+			}
+			this.resetTokenValid = tokenValid;
+			tr = new Tr();
+			tr.setId("Message");
+			table.appendChild(tr);
+			td = new Td();
 		    	td.setDynamicProperty("colspan", "2");
-				tr.appendChild(td);
-				td.appendChild(lblMsgToken);
+			tr.appendChild(td);
+			td.appendChild(lblMsgToken);
+			if(!tokenValid) {
+				lblMsgToken.setValue("Token Not Valid");
 				pnlButtons.getButton(ConfirmPanel.A_OK).setEnabled(false);
 			}
         
@@ -268,21 +288,53 @@ public class NewPassPanel extends Window implements EventListener
     **/
     public void validateLogin()
     {
+        try {
+        // Re-validate the URL reset token on the server before any
+        // password mutation: the init() check is only a UI hint.
+        boolean tokenValid = false;
+        if (resetToken != null) {
+            tokenValid = TokenGeneratorHandler.getInstance().validateToken(MADTokenDefinition.TOKENTYPE_URLTokenUsedAsURL, resetToken, userId);
+        }
+        if (!tokenValid) {
+            lblMsgToken.setValue("Token Not Valid");
+            return;
+        }
+
     	if(txtNewPassword.getValue() != null && !txtNewPassword.getValue().equals(txtRepeatPassword.getValue())) {
     		lblMsgToken.setValue("Password not are equals");
     		return;
     	}
 		
         Login login = new Login(ctx);
-        String userName;
-        MUser user = null;
-			user = MUser.get(Env.getCtx(), userId);
-		if(user == null) 
-			return;
-		userName = user.getValue();
-		user.setPassword(txtNewPassword.getValue());
-		user.save();
-        String userPassword = txtNewPassword.getValue();
+        String newPassword = txtNewPassword.getValue();
+        // The user is request-owned: the helper constructs it inside
+        // Trx.run with the transaction name and returns the loaded
+        // user, so the Try yields it for the post-Try BrowserToken /
+        // role-login flow. Do not load the cached user before the
+        // helper and mutate that cached instance instead.
+        // The Try owns display of password-change / token-redemption
+        // failures only; the outer try/catch still guards the rest of
+        // validateLogin (re-validation, password match, BrowserToken
+        // and role login). On failure, return before clearing the
+        // validity flag or continuing to the login flow.
+        Try<MUser> passwordResetTry = Try.of(() -> changePasswordAndRedeemResetToken(newPassword, resetToken, userId)).onFailure(throwable -> {
+            if (throwable instanceof DBException) {
+                lblMsgToken.setValue("Error");
+            } else if (throwable instanceof AdempiereException) {
+                String message = throwable.getMessage();
+                lblMsgToken.setValue(message != null && !message.isEmpty() ? message : "SaveError");
+            } else {
+                lblMsgToken.setValue("Error");
+            }
+        });
+        if (passwordResetTry.isFailure())
+            return;
+        MUser user = passwordResetTry.get();
+        if (user.get_ID() != userId)
+            return;
+        String userName = user.getValue();
+        resetTokenValid = false;
+        String userPassword = newPassword;
 
         //check is token
         String token = (String) txtNewPassword.getAttribute("user.token.hash");
@@ -329,8 +381,25 @@ public class NewPassPanel extends Window implements EventListener
         Session currSess = Executions.getCurrent().getDesktop().getSession();
         currSess.setAttribute("Check_AD_User_ID", Env.getAD_User_ID(ctx));
 		// End of temporary code for [ adempiere-ZK Web Client-2832968 ] User context lost?
-
-
+        }
+    catch (AdempiereException e)
+    {
+        if (e instanceof DBException)
+        {
+            lblMsgToken.setValue("Error");
+        }
+        else
+        {
+            lblMsgToken.setValue(e.getMessage() != null && !e.getMessage().isEmpty()
+                    ? e.getMessage() : "SaveError");
+        }
+        return;
+    }
+    catch (Exception e)
+    {
+        lblMsgToken.setValue("Error");
+        return;
+    }
     }
 
 	private String getUpdateTimeoutTextScript() {
@@ -341,6 +410,61 @@ public class NewPassPanel extends Window implements EventListener
 		msg = Strings.escape(msg, "\"");
 		String s = "adempiere.store.set(\"zkTimeoutText\", \"" + msg + "\")";
 		return s;
+	}
+
+	/**
+	 * Changes the password and redeems the single-use reset token in a
+	 * single transaction, returning the loaded user.
+	 *
+	 * The user is request-owned: it is constructed inside Trx.run with
+	 * the transaction name. TrxRunnable.run returns void, so the
+	 * transactional instance cannot escape the lambda directly; it is
+	 * captured in a local final holder array and returned after
+	 * Trx.run commits, so a failed post-commit reload can no longer
+	 * clear the ID silently.
+	 */
+	private MUser changePasswordAndRedeemResetToken(String newPassword, String resetToken, int userId)
+	{
+		// TrxRunnable.run returns void, so capture the transactional
+		// user in this local final holder array for return after commit.
+		final MUser[] savedUserHolder = new MUser[1];
+		Trx.run(passwordResetTransactionName -> {
+			MUser user = new MUser(Env.getCtx(), userId, passwordResetTransactionName);
+			// The constructor does not load the System user (AD_User_ID
+			// 0); load it explicitly in this transaction.
+			if (userId == 0 && !user.load(passwordResetTransactionName))
+				throw new AdempiereException("User Id or Password invalid!!!");
+			user.set_TrxName(passwordResetTransactionName);
+			user.setPassword(newPassword);
+			user.saveEx();
+			// Redeem the single-use reset token in the same transaction
+			// as the password change, through the MADToken model:
+			// check the loaded row's ExpireDate, then expire it and
+			// saveEx() (keeping the row as audit evidence; AD_Token
+			// has no IsActive column). This replaces the conditional
+			// UPDATE: the model check-then-save relies on this single
+			// transaction to serialize the password change and token
+			// consumption atomically, so a stale validity check now
+			// rolls the whole transaction back instead of consuming a
+			// dead token. If the row is missing or already expired /
+			// consumed, throw so Trx.run rolls everything back and
+			// the password is not changed.
+			MADToken resetTokenRecord = new Query(Env.getCtx(), MADToken.Table_Name,
+					MADToken.COLUMNNAME_TokenValue + " = ? AND " + MADToken.COLUMNNAME_AD_User_ID + " = ?", passwordResetTransactionName)
+				.setParameters(resetToken, userId).first();
+			if (resetTokenRecord == null)
+				throw new AdempiereException("Token Not Valid");
+			Timestamp currentTimestamp = new Timestamp(System.currentTimeMillis());
+			if (resetTokenRecord.getExpireDate() == null || !resetTokenRecord.getExpireDate().after(currentTimestamp))
+				throw new AdempiereException("Token Not Valid");
+			resetTokenRecord.setExpireDate(currentTimestamp);
+			resetTokenRecord.saveEx();
+			savedUserHolder[0] = user;
+		});
+		MUser user = savedUserHolder[0];
+		if (user == null || user.get_ID() != userId)
+			throw new AdempiereException("User Id or Password invalid!!!");
+		return user;
 	}
 
 	public String getTypedPassword()

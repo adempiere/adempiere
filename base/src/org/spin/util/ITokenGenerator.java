@@ -36,11 +36,12 @@ public interface ITokenGenerator {
 	
 	/**
 	 * Validate Token
+	 * @param tokenType
 	 * @param token
 	 * @param userId
 	 * @return
 	 */
-	public boolean validateToken(String token, int userId);
+	public boolean validateToken(String tokenType, String token, int userId);
 
 	/**
 	 * Get Token Value
