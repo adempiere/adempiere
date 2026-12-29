@@ -54,7 +54,7 @@ public class ThirdPartyAccess implements IThirdPartyAccessGenerator {
 
 	
 	@Override
-	public boolean validateToken(String token, int userId) {
+	public boolean validateToken(String tokenType, String token, int userId) {
 		return false;
 	}
 	
