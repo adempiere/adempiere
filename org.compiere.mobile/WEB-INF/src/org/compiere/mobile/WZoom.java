@@ -78,11 +78,14 @@ public class WZoom extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		log.info("From " + request.getRemoteHost() + " - " + request.getRemoteAddr());
 		HttpSession session = request.getSession(false);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		MobileDoc doc = null;
-		if (session == null || ws == null)
+		if (session == null || windowStatus == null)
 		{
 			doc = MobileDoc.createPopup ("No Context");
 			//doc.addPopupClose(ws.ctx);
@@ -90,9 +93,9 @@ public class WZoom extends HttpServlet
 		else
 		{
 			String error = null;
-			int AD_Record_ID = MobileUtil.getParameterAsInt(request, P_Record_ID);
-			int AD_Table_ID = MobileUtil.getParameterAsInt(request, P_Table_ID);
-			if (AD_Record_ID == 0 || AD_Table_ID == 0)
+			int recordId = MobileUtil.getParameterAsInt(request, P_Record_ID);
+			int tableId = MobileUtil.getParameterAsInt(request, P_Table_ID);
+			if (recordId == 0 || tableId == 0)
 			{
 				doc = MobileDoc.createPopup ("Invalid Record ID or Table ID");
 				//doc.addPopupClose(ws.ctx);
@@ -101,8 +104,8 @@ public class WZoom extends HttpServlet
 			{
 				
 			
-			doc = createPage (ws.ctx, request,AD_Record_ID,
-					AD_Table_ID);
+			doc = createPage (windowStatus.ctx, request,recordId,
+					tableId);
 			}
 		}
 		//
@@ -119,9 +122,12 @@ public class WZoom extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		
 		HttpSession sess = request.getSession(false);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		MobileDoc doc = null;
 		//		
 			doc = MobileDoc.create ("Help - Post Not Implemented");

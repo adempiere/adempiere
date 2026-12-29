@@ -47,8 +47,11 @@ public class WHelp extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		log.fine("doGet");
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		MobileDoc doc = null;
 		
 		/*
@@ -64,6 +67,9 @@ public class WHelp extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		MobileDoc doc = MobileDoc.create ("Help - Post - Not Implemented");
 		MobileUtil.createResponse(request, response, this, null, doc, false);
 	}

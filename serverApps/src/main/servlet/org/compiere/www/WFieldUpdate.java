@@ -104,11 +104,14 @@ public class WFieldUpdate extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response) 
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		//  Get Session Info
 		WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 
-		if (wsc == null || ws == null)    //  ws can be null for Login
+		if (wsc == null || windowStatus == null)    //  ws can be null for Login
 			;
 
 		//  Get Parameter
@@ -120,7 +123,7 @@ public class WFieldUpdate extends HttpServlet
 		log.info("doPost - Form=" + formName + " - Field=" + fieldName + " - Value=" + fieldValue+ " - Location=" + locationValue);
 
 		//  Document
-		WebDoc doc = createPage (wsc, ws, formName, fieldName, fieldValue, locationValue);
+		WebDoc doc = createPage (wsc, windowStatus, formName, fieldName, fieldValue, locationValue);
 
 		//  The Form
 		form fu = new form(request.getRequestURI());

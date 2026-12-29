@@ -44,6 +44,7 @@ import org.compiere.util.FileUpload;
 import org.compiere.util.Msg;
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
+import org.compiere.util.WebSessionCtx;
 import org.compiere.util.WebUtil;
 
 
@@ -89,38 +90,41 @@ public class WAttachment extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.info("From " + request.getRemoteHost() + " - " + request.getRemoteAddr());
 		HttpSession session = request.getSession(false);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		WebDoc doc = null;
-		if (session == null || ws == null)
+		if (session == null || windowStatus == null)
 		{
 			doc = WebDoc.createPopup ("No Context");
 			//Modified by Rob Klein 4/29/07
-			doc.addPopupClose(ws.ctx);
+			doc.addPopupClose(windowStatus.ctx);
 		}
 		else
 		{
 			m_error = null;
-			int AD_Attachment_ID = WebUtil.getParameterAsInt(request, P_Attachment_ID);
-			if (AD_Attachment_ID != 0)
+			int attachmentId = WebUtil.getParameterAsInt(request, P_Attachment_ID);
+			if (attachmentId != 0)
 			{
 				int attachmentIndex = WebUtil.getParameterAsInt(request, P_ATTACHMENT_INDEX);
 				if (attachmentIndex != 0)
 				{
-					m_error = streamAttachment (AD_Attachment_ID, attachmentIndex, response, ws);
+					m_error = streamAttachment (attachmentId, attachmentIndex, response, windowStatus);
 					if (m_error == null)
 						return;
 				}
 			}
 			
 			MAttachment attachment = null;
-			if (AD_Attachment_ID != 0)
-				attachment = new MAttachment(ws.ctx, ws.curTab.getAD_AttachmentID(), null);
+			if (attachmentId != 0)
+				attachment = new MAttachment(windowStatus.ctx, windowStatus.curTab.getAD_AttachmentID(), null);
 			else
-				attachment = new MAttachment (ws.ctx, ws.curTab.getAD_Table_ID(), ws.curTab.getRecord_ID(), null);
+				attachment = new MAttachment (windowStatus.ctx, windowStatus.curTab.getAD_Table_ID(), windowStatus.curTab.getRecord_ID(), null);
 			
-			doc = createPage (ws.ctx, attachment, m_error);
+			doc = createPage (windowStatus.ctx, attachment, m_error);
 		}
 		//
 		WebUtil.createResponse(request, response, this, null, doc, false);
@@ -136,17 +140,20 @@ public class WAttachment extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		log.info("From " + request.getRemoteHost() + " - " + request.getRemoteAddr());
 		HttpSession sess = request.getSession(false);
-		WWindowStatus ws = WWindowStatus.get(request);
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		//
 		WebDoc doc = null;
-		if (ws == null)
+		if (windowStatus == null)
 			doc = WebDoc.create ("Help - No Context");
 		else
 		{
-			MAttachment attachment = processPost (request, response, ws);
-			doc = createPage (ws.ctx, attachment, m_error);
+			MAttachment attachment = processPost (request, response, windowStatus);
+			doc = createPage (windowStatus.ctx, attachment, m_error);
 		}
 		//
 		WebUtil.createResponse(request, response, this, null, doc, false);

@@ -118,20 +118,16 @@ public class WLookup extends HttpServlet
 		MobileEnv.dump(request.getSession());
 		//Modified by Rob Klein 4/29/07
 		//
-		MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);		
-		
-		if (wsc == null)
-		{
-			MobileUtil.createTimeoutPage(request, response, this, null);
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-		}
+		WWindowStatus windowStatus = WWindowStatus.get(request);
 		
 		//  Get Mandatory Parameters
 		String columnName = MobileUtil.getParameter (request, "ColumnName");		
 		//Lookup called from a process
 		//Modified by Rob Klein 4/29/07
-		int AD_Process_ID = MobileUtil.getParameterAsInt(request, "AD_Process_ID");
+		int processId = MobileUtil.getParameterAsInt(request, "AD_Process_ID");
 		//Lookup modified to include paging
 		//Modified by Rob Klein 07/07/07
 		int page = MobileUtil.getParameterAsInt(request, "page");
@@ -141,18 +137,18 @@ public class WLookup extends HttpServlet
 		String targetBase = "'" + columnName;
 		String header = null;
 		
-		if (AD_Process_ID > 0)
+		if (processId > 0)
 		{		
 			
-			if (AD_Process_ID < 1 || columnName == null 
+			if (processId < 1 || columnName == null 
 					|| columnName.equals(""))
 				{
 					MobileUtil.createErrorPage(request, response, this, 
-						Msg.getMsg(wsc.ctx, "ParameterMissing"));
+						Msg.getMsg(mobileSessionContext.ctx, "ParameterMissing"));
 					return;
 				}
 									
-			MProcess process = MProcess.get(wsc.ctx, AD_Process_ID);
+			MProcess process = MProcess.get(mobileSessionContext.ctx, processId);
 			
 			MProcessPara para = null;
 			
@@ -172,12 +168,12 @@ public class WLookup extends HttpServlet
 		//Lookup called from a window
 		else{
 			//	Modified by Rob Klein 7/01/07
-			if (ws == null)
+			if (windowStatus == null)
 			{
 				MobileUtil.createTimeoutPage(request, response, this, null);
 				return;
 			}			
-			GridField mField = ws.curTab.getField(columnName);
+			GridField mField = windowStatus.curTab.getField(columnName);
 			
 			log.config("ColumnName=" + columnName 
 				+ ", MField=" + mField);
@@ -185,13 +181,13 @@ public class WLookup extends HttpServlet
 				|| columnName.equals(""))
 			{
 				MobileUtil.createErrorPage(request, response, this, 
-					Msg.getMsg(ws.ctx, "ParameterMissing"));
+					Msg.getMsg(windowStatus.ctx, "ParameterMissing"));
 				return;
 			}
 	
 			header = mField.getHeader();
 	
-			boolean hasDependents = ws.curTab.hasDependants(columnName);
+			boolean hasDependents = windowStatus.curTab.hasDependants(columnName);
 			boolean hasCallout = mField.getCallout().length() > 0;
 			
 			startUpdate = hasDependents || hasCallout;
@@ -216,7 +212,7 @@ public class WLookup extends HttpServlet
 			panel.setMethod("post");
 			panel.setClass("dialog");
 			panel.setID("WLookup1");
-			panel.setAction("WLookup?ColumnName=" + columnName+"&AD_Process_ID="+AD_Process_ID);
+			panel.setAction("WLookup?ColumnName=" + columnName+"&AD_Process_ID="+processId);
 			panel.addAttribute("selected", "true");
 			fieldset set = new fieldset();
 			h1 h = new h1(header);
@@ -227,7 +223,7 @@ public class WLookup extends HttpServlet
 			a.setClass("button leftButton");
 			set.addElement(a);
 			
-			a = new a("WLookup?ColumnName=" + columnName+"&AD_Process_ID="+AD_Process_ID, "Search");
+			a = new a("WLookup?ColumnName=" + columnName+"&AD_Process_ID="+processId, "Search");
 			a.addAttribute("type", "submit");
 			a.setClass("button");
 			set.addElement(a);
@@ -279,12 +275,12 @@ public class WLookup extends HttpServlet
 			panel.setID("WLookup2");
 			fieldset set = new fieldset();
 			panel.addElement(set);
-			set.addElement(fillTable(wsc, columnName, refValueId, request.getRequestURI(),targetBase, startUpdate, page, where.toString()));
+			set.addElement(fillTable(mobileSessionContext, columnName, refValueId, request.getRequestURI(),targetBase, startUpdate, page, where.toString()));
 
 			//  Reset
 			String text = "Reset";
-			//if (wsc.ctx != null)
-			//	text = Msg.getMsg (wsc.ctx, "Reset");		
+			//if (mobileSessionContext.ctx != null)
+			//	text = Msg.getMsg (mobileSessionContext.ctx, "Reset");		
 			input resetbtn = new input(input.TYPE_RESET, text, "  "+text);		
 			resetbtn.setID(text);
 			resetbtn.setClass("resetbtn");			

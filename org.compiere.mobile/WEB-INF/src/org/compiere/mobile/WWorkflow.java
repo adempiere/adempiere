@@ -133,32 +133,28 @@ private static int          s_WindowNo  = 1;
 
 		//  Get Session attributes
 		HttpSession sess = request.getSession();
-                MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		 ctx = wsc.ctx;
-		//String loginInfo = (String)sess.getAttribute(WebEnv.SA_LOGININFO);
-		if (ctx == null)
-		{
-			 MobileUtil.createTimeoutPage(request, response, this, null);
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-		}
+		ctx = mobileSessionContext.ctx;
 
 
 
 	    //  Get Parameter: Menu_ID
-		int AD_Menu_ID = MobileUtil.getParameterAsInt(request, "AD_Menu_ID");
+		int menuId = MobileUtil.getParameterAsInt(request, "AD_Menu_ID");
 
         //  Get Parameter: Menu_ID
-		int AD_Window_ID = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
+		int windowId = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
 
 
 		 //set language
 		 AD_Language = Env.getAD_Language(ctx);
 
 	    //load AD_Workflow_ID
-		int AD_Workflow_ID = getAD_Workflow_ID(AD_Menu_ID);
+		int workflowId = getAD_Workflow_ID(menuId);
 
         //load workflow
-		loadWorkflow(ctx, AD_Workflow_ID,sess);
+		loadWorkflow(ctx, workflowId,sess);
 
 		//get session attributes
 		MWorkflow wf      = (MWorkflow)sess.getAttribute(WORKFLOW);
@@ -192,13 +188,10 @@ private static int          s_WindowNo  = 1;
 		//WUtil.debug(new String("In do Post"),"");
 		HttpSession sess = request.getSession();
 
-                MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		Properties ctx = wsc.ctx;
-			if (ctx == null){
-				 MobileUtil.createTimeoutPage(request, response, this, null);
-
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-			}
+		Properties ctx = mobileSessionContext.ctx;
 		//String loginInfo = (String)sess.getAttribute(WEnv.SA_LOGININFO);
 
 

@@ -123,24 +123,20 @@ public class WProcess extends HttpServlet
 	{
 		//  Get Session attributes
 		
-	  	MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		//Modified by Rob Klein 4/29/07
-	  	WWindowStatus ws = WWindowStatus.get(request);
-		if (wsc == null)
-		{
-			MobileUtil.createTimeoutPage(request, response, this, null);
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-		}
+	  	WWindowStatus windowStatus = WWindowStatus.get(request);
 				
 		MobileDoc doc = null;
 		//  Get Parameter: Menu_ID
 		//Modified by Rob Klein 4/29/07
-		int AD_Menu_ID = MobileUtil.getParameterAsInt(request, "AD_Menu_ID");		
+		int menuId = MobileUtil.getParameterAsInt(request, "AD_Menu_ID");		
 		String fileName = MobileUtil.getParameter(request, "File");
-		if (AD_Menu_ID > 0)
+		if (menuId > 0)
 		{
 			
-			doc = createParameterPage(wsc, AD_Menu_ID,0,0,0,0,null,null);
+			doc = createParameterPage(mobileSessionContext, menuId,0,0,0,0,null,null);
 		}
 		//else if (fileName!=null)
 		//{			
@@ -167,7 +163,7 @@ public class WProcess extends HttpServlet
 				return;
 			}
 			
-			doc = createParameterPage(wsc, AD_Process_ID,AD_Window_ID,AD_Table_ID,AD_Record_ID,1,
+			doc = createParameterPage(mobileSessionContext, AD_Process_ID,AD_Window_ID,AD_Table_ID,AD_Record_ID,1,
 					columnName,ws.curTab);
 			*/
 		}
@@ -191,27 +187,25 @@ public class WProcess extends HttpServlet
 		throws ServletException, IOException
 	{
 		//  Get Session attributes
-	  	MobileSessionCtx wsc = MobileSessionCtx.get(request);
-		if (wsc == null)
-		{
-			MobileUtil.createTimeoutPage(request, response, this, null);
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
 			return;
-		}
-		int AD_Process_ID = MobileUtil.getParameterAsInt(request, "AD_Process_ID");
+
+		int processId = MobileUtil.getParameterAsInt(request, "AD_Process_ID");
 		//Modified by Rob Klein 4/29/07
-		int AD_Window_ID = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
-		int AD_Table_ID = MobileUtil.getParameterAsInt(request, "AD_Table_ID");
-		int AD_Record_ID = MobileUtil.getParameterAsInt(request, "AD_Record_ID");		
+		int windowId = MobileUtil.getParameterAsInt(request, "AD_Window_ID");
+		int tableId = MobileUtil.getParameterAsInt(request, "AD_Table_ID");
+		int recordId = MobileUtil.getParameterAsInt(request, "AD_Record_ID");		
 		
 		
-		if (AD_Process_ID == 0)
+		if (processId == 0)
 		{
 			MobileUtil.createErrorPage(request, response, this, "No Process");
 			return;
 		}
 		//Modified by Rob Klein 6/01/07
 		//WebDoc doc = createProcessPage(request, AD_Process_ID, AD_Window_ID);
-		createProcessPage(request, response, AD_Process_ID, AD_Window_ID);
+		createProcessPage(request, response, processId, windowId);
 		//
 		
 	}   //  doPost

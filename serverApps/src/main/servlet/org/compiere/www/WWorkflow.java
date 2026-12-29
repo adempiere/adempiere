@@ -131,6 +131,9 @@ private static int          s_WindowNo  = 1;
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		//Log.trace(Log.l1_User, "WWorkflow.doGet");
 //WUtil.debug(new String("In do get"),"");
 
@@ -149,20 +152,20 @@ private static int          s_WindowNo  = 1;
 
 
 	    //  Get Parameter: Menu_ID
-		int AD_Menu_ID = WebUtil.getParameterAsInt(request, "AD_Menu_ID");
+		int menuId = WebUtil.getParameterAsInt(request, "AD_Menu_ID");
 
         //  Get Parameter: Menu_ID
-		int AD_Window_ID = WebUtil.getParameterAsInt(request, "AD_Window_ID");
+		int windowId = WebUtil.getParameterAsInt(request, "AD_Window_ID");
 
 
 		 //set language
 		 AD_Language = Env.getAD_Language(ctx);
 
 	    //load AD_Workflow_ID
-		int AD_Workflow_ID = getAD_Workflow_ID(AD_Menu_ID);
+		int workflowId = getAD_Workflow_ID(menuId);
 
         //load workflow
-		loadWorkflow(ctx, AD_Workflow_ID,sess);
+		loadWorkflow(ctx, workflowId,sess);
 
 		//get session attributes
 		MWorkflow wf      = (MWorkflow)sess.getAttribute(WORKFLOW);
@@ -193,6 +196,9 @@ private static int          s_WindowNo  = 1;
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		//WUtil.debug(new String("In do Post"),"");
 		HttpSession sess = request.getSession();
 

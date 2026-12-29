@@ -121,11 +121,13 @@ public final class WFilter implements javax.servlet.Filter
 		}
 		
 		//  Get URI
-		String uri = "";
+		String requestUri = "";
+		String servletPath = "";
 		if (request instanceof HttpServletRequest)
 		{
-			HttpServletRequest req = (HttpServletRequest)request;
-			uri = req.getRequestURI();
+			HttpServletRequest httpServletRequest = (HttpServletRequest)request;
+			requestUri = httpServletRequest.getRequestURI();
+			servletPath = httpServletRequest.getServletPath();
 		}
 		
 		
@@ -133,19 +135,25 @@ public final class WFilter implements javax.servlet.Filter
 		//  Ignore static content
 		boolean check = true;
 		if (sessionID == null)
-				if(uri.endsWith("index.html")
-					|| uri.endsWith("login.js")
-					|| uri.endsWith("toolbar.png")
-					|| uri.endsWith("WLogin"))
-					;
-				else if ( uri.contains("/iui/"))
-					;
-				else
-					pass = false;
-		else if (!uri.startsWith(MobileEnv.DIR_BASE)      //  not requesting /mobile/...
-			|| uri.endsWith(".gif") || uri.endsWith(".jpg") || uri.endsWith(".png") 
-			|| uri.endsWith(".html") || uri.endsWith(".css")
-			|| uri.endsWith(".js"))
+		{
+			//  Reject path parameters (e.g. /WWindow;WLogin) - servlet mapping
+			//  ignores them, but getRequestURI() does not
+			if (requestUri.indexOf(';') >= 0)
+				pass = false;
+			else if (servletPath.equals("/index.html")
+					|| servletPath.equals("/login.js")
+					|| servletPath.equals("/toolbar.png")
+					|| servletPath.equals("/WLogin"))
+				;
+			else if (servletPath.startsWith("/iui/"))
+				;
+			else
+				pass = false;
+		}
+		else if (!requestUri.startsWith(MobileEnv.DIR_BASE)      //  not requesting /mobile/...
+			|| requestUri.endsWith(".gif") || requestUri.endsWith(".jpg") || requestUri.endsWith(".png") 
+			|| requestUri.endsWith(".html") || requestUri.endsWith(".css")
+			|| requestUri.endsWith(".js"))
 			check = false;		
 		else
 			;
@@ -171,11 +179,11 @@ public final class WFilter implements javax.servlet.Filter
 				String name = (String)en.nextElement();
 				sb.append(" - ").append(name).append("=").append(request.getParameter(name));
 			}
-			if (uri.endsWith("WWindowStatus"))
+			if (requestUri.endsWith("WWindowStatus"))
 				pass = false;
 		}
 		if (pass && check)
-			log.info("Start " + uri + sb.toString());
+			log.info("Start " + requestUri + sb.toString());
 
 		//  Timing
 		long myTime = 0l;
@@ -187,12 +195,12 @@ public final class WFilter implements javax.servlet.Filter
 			chain.doFilter(request, response);
 		else
 		{
-			//log.warning("Rejected " + uri);
+			//log.warning("Rejected " + requestUri);
 			//String msg = "Error: Access Rejected";
 			//WebDoc doc = WebDoc.create (msg);
 			//	Body
 			//body b = doc.getBody();
-			//b.addElement(new p(uri, AlignType.CENTER));
+			//b.addElement(new p(requestUri, AlignType.CENTER));
 			//	fini
 			//response.setContentType("text/html");
 			//PrintWriter out = new PrintWriter (response.getOutputStream());

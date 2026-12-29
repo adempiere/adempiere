@@ -43,12 +43,18 @@ public class WTask extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		MobileDoc doc = MobileDoc.create ("WTask - Get - Not Implemented Yet");
 		MobileUtil.createResponse(request, response, this, null, doc, false);
 	}
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		MobileDoc doc = MobileDoc.create ("WTask - Post - Not Implemented Yet");
 		MobileUtil.createResponse(request, response, this, null, doc, false);
 	}

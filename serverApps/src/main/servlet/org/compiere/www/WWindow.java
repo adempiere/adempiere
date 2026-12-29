@@ -162,39 +162,36 @@ public class WWindow extends HttpServlet
 		//  Get Session attributes
 		WebDoc doc = null;
 		HttpSession sess = request.getSession();
-		WebSessionCtx wsc = WebSessionCtx.get(request);
-		if (wsc == null)
-		{
-			WebUtil.createTimeoutPage(request, response, this, null);
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
 			return;
-		}
 
 		//  Parameter: AD_Window_ID
-		int AD_Window_ID = WebUtil.getParameterAsInt(request, "AD_Window_ID");
+		int windowId = WebUtil.getParameterAsInt(request, "AD_Window_ID");
 		//  Get Parameter: Menu_ID
-		int AD_Menu_ID = WebUtil.getParameterAsInt(request, "AD_Menu_ID");
+		int menuId = WebUtil.getParameterAsInt(request, "AD_Menu_ID");
 		
-		log.info("AD_Window_ID=" + AD_Window_ID
-			+ "; AD_Menu_ID=" + AD_Menu_ID);
+		log.info("AD_Window_ID=" + windowId
+			+ "; AD_Menu_ID=" + menuId);
 		
 		String TableName = null;
 		//Check to see if Zoom
-		int AD_Record_ID = WebUtil.getParameterAsInt(request, "AD_Record_ID");
-		int AD_Table_ID = WebUtil.getParameterAsInt(request, "AD_Table_ID");
-		if (AD_Record_ID != 0 || AD_Table_ID != 0){		
+		int recordId = WebUtil.getParameterAsInt(request, "AD_Record_ID");
+		int tableId = WebUtil.getParameterAsInt(request, "AD_Table_ID");
+		if (recordId != 0 || tableId != 0){		
 			
-			AD_Window_ID = 0;
+			windowId = 0;
 			int PO_Window_ID = 0;
 			String sql = "SELECT TableName, AD_Window_ID, PO_Window_ID FROM AD_Table WHERE AD_Table_ID=?";
 			try
 			{
 				PreparedStatement pstmt = DB.prepareStatement(sql, null);
-				pstmt.setInt(1, AD_Table_ID);
+				pstmt.setInt(1, tableId);
 				ResultSet rs = pstmt.executeQuery();
 				if (rs.next())
 				{
 					TableName = rs.getString(1);
-					AD_Window_ID = rs.getInt(2);
+					windowId = rs.getInt(2);
 					PO_Window_ID = rs.getInt(3);
 				}
 				rs.close();
@@ -205,69 +202,69 @@ public class WWindow extends HttpServlet
 				log.log(Level.SEVERE, sql, e);
 			}
 			
-			if (TableName == null || AD_Window_ID == 0){
+			if (TableName == null || windowId == 0){
 				doc = WebDoc.createPopup ("No Context");
-				doc.addPopupClose(wsc.ctx);				
+				doc.addPopupClose(webSessionContext.ctx);				
 			}
 			
 			//	PO Zoom ?
 			boolean isSOTrx = true;
 			if (PO_Window_ID != 0)
 			{
-				String whereClause = TableName + "_ID=" + AD_Record_ID;
+				String whereClause = TableName + "_ID=" + recordId;
 				isSOTrx = DB.isSOTrx(TableName, whereClause);
 				if (!isSOTrx)
-					AD_Window_ID = PO_Window_ID;
+					windowId = PO_Window_ID;
 			}
 		}	
 		
 
 		//  Clean up old Window
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (ws != null)
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus != null)
 		{
-			int WindowNo = ws.mWindow.getWindowNo();
-			log.fine("Disposing - WindowNo=" + WindowNo + ", ID=" + ws.mWindow.getAD_Window_ID());
-			ws.mWindow.dispose();
-			Env.clearWinContext(wsc.ctx, WindowNo);
+			int WindowNo = windowStatus.mWindow.getWindowNo();
+			log.fine("Disposing - WindowNo=" + WindowNo + ", ID=" + windowStatus.mWindow.getAD_Window_ID());
+			windowStatus.mWindow.dispose();
+			Env.clearWinContext(webSessionContext.ctx, WindowNo);
 		}
 			
 		
 		/**
 		 *  New Window data
 		 */
-		GridWindowVO mWindowVO = GridWindowVO.create (wsc.ctx, s_WindowNo++, AD_Window_ID, AD_Menu_ID);
+		GridWindowVO mWindowVO = GridWindowVO.create (webSessionContext.ctx, s_WindowNo++, windowId, menuId);
 		if (mWindowVO == null)
 		{
-			String msg = Msg.translate(wsc.ctx, "AD_Window_ID") + " "
-				+ Msg.getMsg(wsc.ctx, "NotFound") + ", ID=" + AD_Window_ID + "/" + AD_Menu_ID;
+			String msg = Msg.translate(webSessionContext.ctx, "AD_Window_ID") + " "
+				+ Msg.getMsg(webSessionContext.ctx, "NotFound") + ", ID=" + windowId + "/" + menuId;
 			WebUtil.createErrorPage(request, response, this, msg);
 			sess.setAttribute(WWindowStatus.NAME, null);
 			return;
 		}
 		//  Create New Window
-		ws = new WWindowStatus(mWindowVO);
-		sess.setAttribute(WWindowStatus.NAME, ws);
+		windowStatus = new WWindowStatus(mWindowVO);
+		sess.setAttribute(WWindowStatus.NAME, windowStatus);
 
 		//  Query
-		if (AD_Record_ID != 0 || AD_Table_ID != 0){ //If Zoom
-			ws.mWindow.initTab(ws.curTab.getTabNo());
-			ws.curTab.setQuery(MQuery.getEqualQuery(TableName + "_ID", AD_Record_ID));
-			ws.curTab.query(false);
+		if (recordId != 0 || tableId != 0){ //If Zoom
+			windowStatus.mWindow.initTab(windowStatus.curTab.getTabNo());
+			windowStatus.curTab.setQuery(MQuery.getEqualQuery(TableName + "_ID", recordId));
+			windowStatus.curTab.query(false);
 		} else {
-			ws.mWindow.initTab(ws.curTab.getTabNo());
-			ws.curTab.query(ws.mWindow.isTransaction());
-			ws.curTab.navigate(0);
+			windowStatus.mWindow.initTab(windowStatus.curTab.getTabNo());
+			windowStatus.curTab.query(windowStatus.mWindow.isTransaction());
+			windowStatus.curTab.navigate(0);
 		}
 
 		/**
 		 *  Build Page
 		 */
 		
-		if (ws.curTab.isSingleRow())
-			doc = getSR_Form (request.getRequestURI(), wsc, ws);
+		if (windowStatus.curTab.isSingleRow())
+			doc = getSR_Form (request.getRequestURI(), webSessionContext, windowStatus);
 		else
-			doc = getMR_Form (request.getRequestURI(), wsc, ws);
+			doc = getMR_Form (request.getRequestURI(), webSessionContext, windowStatus);
 
 		//	fini
 		log.fine("Fini");
@@ -290,14 +287,13 @@ public class WWindow extends HttpServlet
 	{
 		WebEnv.dump(request);
 		//  Get Session Info
-	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (wsc == null || ws == null)
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus == null)
 		{
-			if (wsc == null)
-				WebUtil.createTimeoutPage(request, response, this, "No Context");
-			else
-				doGet(request, response);
+			doGet(request, response);
 			return;
 		}
 		
@@ -309,19 +305,19 @@ public class WWindow extends HttpServlet
 		//	Changed Column
 		if (column != null && column.length() > 0)
 		{
-			updateFields(request, wsc, ws);
+			updateFields(request, webSessionContext, windowStatus);
 		}
 		else	//	Exit & Commands
 		{
 			if (p_cmd.equals("Exit"))
 			{
-				MSession cSession = MSession.get(wsc.ctx, false);
+				MSession cSession = MSession.get(webSessionContext.ctx, false);
 				if (cSession != null)
 					cSession.logout();
-				WebUtil.createLoginPage(request, response, this, ws.ctx, "Exit");
+				WebUtil.createLoginPage(request, response, this, windowStatus.ctx, "Exit");
 				return;
 			}
-			executeCommand(request, p_cmd, wsc, ws);
+			executeCommand(request, p_cmd, webSessionContext, windowStatus);
 		}
 
 		/**************************************************
@@ -329,10 +325,10 @@ public class WWindow extends HttpServlet
 		 */
 		WebDoc doc = null;
 		//  Create Simgle/Multi Row
-		if (ws.curTab.isSingleRow())
-			doc = getSR_Form (request.getRequestURI(), wsc, ws);
+		if (windowStatus.curTab.isSingleRow())
+			doc = getSR_Form (request.getRequestURI(), webSessionContext, windowStatus);
 		else
-			doc = getMR_Form (request.getRequestURI(), wsc, ws);
+			doc = getMR_Form (request.getRequestURI(), webSessionContext, windowStatus);
 
 		//
 		log.fine("Fini");

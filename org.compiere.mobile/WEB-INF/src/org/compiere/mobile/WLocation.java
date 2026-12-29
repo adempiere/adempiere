@@ -115,41 +115,44 @@ public class WLocation extends HttpServlet
 	 */
 	public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		log.fine("");
 		HttpSession sess = request.getSession();
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (ws == null)
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus == null)
 		{
 			MobileUtil.createTimeoutPage(request, response, this, null);
 			return;
 		}
 		//  Get Mandatory Parameters
 		String columnName = MobileUtil.getParameter (request, "ColumnName");
-		log.info ("ColumnName=" + columnName + " - " + ws.toString());
+		log.info ("ColumnName=" + columnName + " - " + windowStatus.toString());
 		//
-		GridField mField = ws.curTab.getField(columnName);
+		GridField mField = windowStatus.curTab.getField(columnName);
 		log.config("ColumnName=" + columnName
 			+ ", MField=" + mField);
 		if (mField == null || columnName == null
 			|| columnName.equals(""))
 		{
 			MobileUtil.createErrorPage(request, response, this,
-				Msg.getMsg(ws.ctx, "ParameterMissing"));
+				Msg.getMsg(windowStatus.ctx, "ParameterMissing"));
 			return;
 		}
 		MLocation location = null;
 		Object value = mField.getValue();
 		if (value != null && value instanceof Integer)
-			location = new MLocation(ws.ctx, ((Integer)value).intValue(),null);
+			location = new MLocation(windowStatus.ctx, ((Integer)value).intValue(),null);
 		else
-			location = new MLocation(ws.ctx, 0,null);
+			location = new MLocation(windowStatus.ctx, 0,null);
 
 		//String targetBase = "parent.WWindow." + WWindow.FORM_NAME + "." + columnName;
 		String targetBase = "opener.WWindow." + WWindow.FORM_NAME + "." + columnName;
                 String action = request.getRequestURI();
 		//  Create Document
 		MobileDoc doc = MobileDoc.createPopup (mField.getHeader());
-		boolean hasDependents = ws.curTab.hasDependants(columnName);
+		boolean hasDependents = windowStatus.curTab.hasDependants(columnName);
 		boolean hasCallout = mField.getCallout().length() > 0;
 
 		//  Reset
@@ -171,7 +174,7 @@ public class WLocation extends HttpServlet
 		anchor.setClass("button");
 		div.addElement(anchor);
 		
-		doc.getBody().addElement(fillForm(ws, action, location, targetBase, hasDependents || hasCallout))
+		doc.getBody().addElement(fillForm(windowStatus, action, location, targetBase, hasDependents || hasCallout))
 			.addElement(reset).addElement(div);
 		//
 	//	log.trace(log.l6_Database, doc.toString());
@@ -190,10 +193,13 @@ public class WLocation extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 		log.fine("");
 		HttpSession sess = request.getSession();
-		WWindowStatus ws = WWindowStatus.get(request);
-		if (ws == null)
+		WWindowStatus windowStatus = WWindowStatus.get(request);
+		if (windowStatus == null)
 		{
 			MobileUtil.createTimeoutPage(request, response, this, null);
 			return;
@@ -202,7 +208,7 @@ public class WLocation extends HttpServlet
 		String targetBase = "opener.WWindow." + WWindow.FORM_NAME + ".C_Location_ID";
 
 		//  Create Location
-		MLocation location = new MLocation(ws.ctx, C_Location_ID,null);
+		MLocation location = new MLocation(windowStatus.ctx, C_Location_ID,null);
 		log.fine("doPost updating C_Location_ID=" + C_Location_ID + " - " + targetBase);
 
 		location.setAddress1 (MobileUtil.getParameter(request, P_ADDRESS1));

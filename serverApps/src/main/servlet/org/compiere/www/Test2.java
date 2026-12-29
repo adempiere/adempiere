@@ -27,6 +27,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
+import org.compiere.util.WebSessionCtx;
 import org.compiere.util.WebUtil;
 
 public class Test2 extends HttpServlet
@@ -43,11 +44,17 @@ public class Test2 extends HttpServlet
 	}
 	public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		RequestDispatcher dispatcher = request.getRequestDispatcher("/Test");
 		dispatcher.forward(request, response);
 	} 
 	public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.create ("Get Request Test2");
 		//
 		WebUtil.createResponse(request, response, this, null, doc, true);

@@ -107,16 +107,19 @@ public class WValuePreference extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		//  Get Session attributes		
 	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-	  	WWindowStatus ws = WWindowStatus.get(request);
+	  	WWindowStatus windowStatus = WWindowStatus.get(request);
 		if (wsc == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, null);
 			return;
 		}
 
-		if (ws == null)
+		if (windowStatus == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, null);
 			return;
@@ -141,7 +144,7 @@ public class WValuePreference extends HttpServlet
 		m_Window = false;
 		m_Org = false;
 			
-		doc = createParameterPage(ws, wsc, request, m_UpdateResult);
+		doc = createParameterPage(windowStatus, wsc, request, m_UpdateResult);
 
 		WebUtil.createResponse(request, response, this, null, doc, false);
 	}   //  doGet
@@ -158,11 +161,13 @@ public class WValuePreference extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
-		
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = null;		
 		//  Get Session attributes
 	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-	  	WWindowStatus ws = WWindowStatus.get(request);
+	  	WWindowStatus windowStatus = WWindowStatus.get(request);
 	  	String	m_UpdateResult = "";
 	  	
 		if (wsc == null)
@@ -189,7 +194,7 @@ public class WValuePreference extends HttpServlet
 				m_UpdateResult = insert( m_Client, m_User,  m_Window,  m_Org);		
 		
 		log.info("This is the call");
-		doc = createParameterPage(ws, wsc, request, m_UpdateResult);
+		doc = createParameterPage(windowStatus, wsc, request, m_UpdateResult);
 		
 		WebUtil.createResponse(request, response, this, null, doc, false);
 		return;

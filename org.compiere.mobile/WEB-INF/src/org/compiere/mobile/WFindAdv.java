@@ -60,27 +60,21 @@ public void init(ServletConfig config) throws ServletException
 public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
     HttpSession sess = request.getSession(false);
-    WWindowStatus ws = null;
-	MobileSessionCtx wsc = MobileSessionCtx.get(request);
-
+    WWindowStatus windowStatus = null;
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 	if (sess != null)
-		ws = WWindowStatus.get(request);
-
-
-	if (wsc == null )
-	{
-		MobileUtil.createTimeoutPage(request, response, this,  null);
-		return;
-	}
+		windowStatus = WWindowStatus.get(request);
 		MobileDoc doc = MobileDoc.createPopup("Find");
 		body body = doc.getBody();
 		
         String pTab = request.getParameter(P_Tab);
         
 		if (pTab!=null && pTab.equals("FindAdv")) {
-     	   body.addElement(createPageFindAdv(request, response, ws));
+     	   body.addElement(createPageFindAdv(request, response, windowStatus));
         } else {
-     	   body.addElement(createPageFind(request, response, ws));
+     	   body.addElement(createPageFind(request, response, windowStatus));
         }
 		
 		MobileUtil.createResponseFragment (request, response, this, null, doc);
@@ -88,24 +82,20 @@ public void doGet(HttpServletRequest request, HttpServletResponse response) thro
 public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
     HttpSession sess = request.getSession(false);
-    WWindowStatus ws = null;
-	MobileSessionCtx wsc = MobileSessionCtx.get(request);
-
+    WWindowStatus windowStatus = null;
+		MobileSessionCtx mobileSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
+		if (mobileSessionContext == null)
+			return;
 	if (sess != null)
-		ws = WWindowStatus.get(request);
-	if (wsc == null )
-	{
-		MobileUtil.createTimeoutPage(request, response, this,  null);
-		return;
-	}
+		windowStatus = WWindowStatus.get(request);
 	String pTab = request.getParameter(P_Tab);
 	MobileDoc doc = MobileDoc.createPopup("Find");
 	body body = doc.getBody();
    
 	if (pTab!=null && pTab.equals("FindAdv")) {
-	   body.addElement(createPageFindAdv(request, response, ws));
+	   body.addElement(createPageFindAdv(request, response, windowStatus));
 	} else {
-	   body.addElement(createPageFind(request, response, ws));
+	   body.addElement(createPageFind(request, response, windowStatus));
 	}
 	MobileUtil.createResponseFragment (request, response, this, null, doc);
 }

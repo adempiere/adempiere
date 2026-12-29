@@ -26,6 +26,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
+import org.compiere.util.WebSessionCtx;
 import org.compiere.util.WebUtil;
 
 /**
@@ -57,6 +58,9 @@ public class WStatus extends HttpServlet
 	 */
 	public void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.create ("WStatus Get Request");
 		//
 		WebUtil.createResponse(request, response, this, null, doc, false);
@@ -68,6 +72,9 @@ public class WStatus extends HttpServlet
 	 */
 	public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.create ("WStatus Post Request");
 		//
 		WebUtil.createResponse(request, response, this, null, doc, false);

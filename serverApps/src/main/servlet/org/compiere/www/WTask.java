@@ -26,6 +26,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
+import org.compiere.util.WebSessionCtx;
 import org.compiere.util.WebUtil;
 
 public class WTask extends HttpServlet
@@ -45,12 +46,18 @@ public class WTask extends HttpServlet
 	public void doGet(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.create ("WTask - Get - Not Implemented Yet");
 		WebUtil.createResponse(request, response, this, null, doc, false);
 	}
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
+		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		if (webSessionContext == null)
+			return;
 		WebDoc doc = WebDoc.create ("WTask - Post - Not Implemented Yet");
 		WebUtil.createResponse(request, response, this, null, doc, false);
 	}
