@@ -418,14 +418,22 @@ public class NewPassPanel extends Window implements EventListener
 	 *
 	 * The user is request-owned: it is constructed inside Trx.run with
 	 * the transaction name. TrxRunnable.run returns void, so the
-	 * transactional instance cannot escape the lambda; the user is
-	 * therefore reloaded after Trx.run commits, and a missing user
-	 * is signalled by get_ID() != userId.
+	 * transactional instance cannot escape the lambda directly; it is
+	 * captured in a local final holder array and returned after
+	 * Trx.run commits, so a failed post-commit reload can no longer
+	 * clear the ID silently.
 	 */
 	private MUser changePasswordAndRedeemResetToken(String newPassword, String resetToken, int userId)
 	{
+		// TrxRunnable.run returns void, so capture the transactional
+		// user in this local final holder array for return after commit.
+		final MUser[] savedUserHolder = new MUser[1];
 		Trx.run(passwordResetTransactionName -> {
 			MUser user = new MUser(Env.getCtx(), userId, passwordResetTransactionName);
+			// The constructor does not load the System user (AD_User_ID
+			// 0); load it explicitly in this transaction.
+			if (userId == 0 && !user.load(passwordResetTransactionName))
+				throw new AdempiereException("User Id or Password invalid!!!");
 			user.set_TrxName(passwordResetTransactionName);
 			user.setPassword(newPassword);
 			user.saveEx();
@@ -451,8 +459,11 @@ public class NewPassPanel extends Window implements EventListener
 				throw new AdempiereException("Token Not Valid");
 			resetTokenRecord.setExpireDate(currentTimestamp);
 			resetTokenRecord.saveEx();
+			savedUserHolder[0] = user;
 		});
-		MUser user = new MUser(Env.getCtx(), userId, null);
+		MUser user = savedUserHolder[0];
+		if (user == null || user.get_ID() != userId)
+			throw new AdempiereException("User Id or Password invalid!!!");
 		return user;
 	}
 

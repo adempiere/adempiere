@@ -151,23 +151,23 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
     val open = region.indexOf("{", start)
     if (open < 0) return ("", "")
     var depth = 0
-    var i = open
+    var sourceCharacterIndex = open
     var found = false
     var branch = ""
     var after = ""
-    while (i < region.length && !found) {
-      region.charAt(i) match {
+    while (sourceCharacterIndex < region.length && !found) {
+      region.charAt(sourceCharacterIndex) match {
         case '{' => depth += 1
         case '}' =>
           depth -= 1
           if (depth == 0) {
-            branch = region.substring(open + 1, i)
-            after = region.substring(i + 1).trim
+            branch = region.substring(open + 1, sourceCharacterIndex)
+            after = region.substring(sourceCharacterIndex + 1).trim
             found = true
           }
         case _ =>
       }
-      i += 1
+      sourceCharacterIndex += 1
     }
     (branch, after)
   }
@@ -381,6 +381,36 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "the MUser must be constructed inside Trx.run with the transaction name")
       mustContain(helperRegion, "return user;",
         "the helper must return the loaded user after Trx.run completes")
+      // The System user (AD_User_ID 0) is not loaded by the
+      // constructor; like MUser.get, the helper must load() it
+      // explicitly inside Trx.run before mutating it.
+      mustContain(trxRunRegion, "if (userId == 0 && !user.load(passwordResetTransactionName))",
+        "the helper must explicitly load the System user (userId == 0) with user.load(passwordResetTransactionName) inside Trx.run")
+      mustBeBefore(trxRunRegion, "userId == 0", "user.setPassword(",
+        "the userId == 0 load guard must come before user.setPassword inside Trx.run")
+      mustBeBefore(trxRunRegion, "user.load(passwordResetTransactionName)", "user.saveEx()",
+        "the userId == 0 load guard must come before user.saveEx() inside Trx.run")
+      // TrxRunnable.run returns void, so the transactional instance is
+      // captured in a local final holder array and returned after
+      // Trx.run; there is no silent post-commit reload.
+      mustContain(helperRegion, "final MUser[] savedUserHolder = new MUser[1];",
+        "the helper must capture the transactional user in a final MUser[] savedUserHolder")
+      mustContain(trxRunRegion, "savedUserHolder[0] = user;",
+        "the helper must store the transactional user in savedUserHolder[0] inside Trx.run")
+      mustNotContain(helperRegion, "new MUser(Env.getCtx(), userId, null)",
+        "the helper must not reload the user with new MUser(Env.getCtx(), userId, null) after Trx.run; a failed reload would clear the ID silently")
+      val afterTrxRunIndex = helperRegion.indexOf(")};", trxRunIndex)
+      val afterTrxRunRegion = substringIfValid(helperRegion, afterTrxRunIndex + 3, helperRegion.length)
+      assert(!afterTrxRunRegion.isEmpty,
+        "the helper must have code after Trx.run returning the captured user")
+      mustContain(afterTrxRunRegion, "MUser user = savedUserHolder[0];",
+        "the helper must return the saved holder instance after Trx.run")
+      mustContain(afterTrxRunRegion, "if (user == null || user.get_ID() != userId)",
+        "the helper must reject a missing holder instance or a user whose ID is not the requested userId after Trx.run")
+      mustContain(afterTrxRunRegion, "throw new AdempiereException(\"User Id or Password invalid!!!\");",
+        "the helper must throw AdempiereException when the captured user is missing or has a different ID")
+      mustBeBefore(afterTrxRunRegion, "MUser user = savedUserHolder[0];", "return user;",
+        "the helper must return the captured savedUserHolder instance, not a reloaded user")
       mustContain(trxRunRegion, "user.saveEx()",
         "the helper must still call user.saveEx()")
       mustNotContain(helperRegion, "user.save();",
