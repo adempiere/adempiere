@@ -170,7 +170,7 @@ public class WReport extends HttpServlet
 	public void doPost(HttpServletRequest request, HttpServletResponse response)
 		throws ServletException, IOException
 	{
-		WebSessionCtx webSessionContext = WebSessionCtx.requireAuthenticated(request, response, this);
+		MobileSessionCtx webSessionContext = MobileSessionCtx.requireAuthenticated(request, response, this);
 		if (webSessionContext == null)
 			return;
 		WebDoc doc = WebDoc.createPopup ("Report - Post - Not Implemented");

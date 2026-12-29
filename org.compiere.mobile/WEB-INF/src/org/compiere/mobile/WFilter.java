@@ -142,6 +142,8 @@ public final class WFilter implements javax.servlet.Filter
 				pass = false;
 			else if (servletPath.equals("/index.html")
 					|| servletPath.equals("/login.js")
+					|| servletPath.equals("/js/login.js")
+					|| servletPath.equals("/css/window.css")
 					|| servletPath.equals("/toolbar.png")
 					|| servletPath.equals("/WLogin"))
 				;

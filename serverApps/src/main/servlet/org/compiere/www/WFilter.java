@@ -155,6 +155,16 @@ public final class WFilter implements javax.servlet.Filter
 					|| servletPath.equals("/calendar-en.js")
 					|| servletPath.equals("/window.css")
 					|| servletPath.equals("/window.js")
+					|| servletPath.equals("/js/window.js")
+					|| servletPath.equals("/js/calendar.js")
+					|| servletPath.equals("/js/table.js")
+					|| servletPath.equals("/js/standard.js")
+					|| servletPath.equals("/lang/calendar-en.js")
+					|| servletPath.equals("/css/standard.css")
+					|| servletPath.equals("/css/calendar-blue.css")
+					|| servletPath.equals("/css/table.css")
+					|| servletPath.equals("/css/window.css")
+					|| servletPath.equals("/css/popup.css")
 					|| servletPath.equals("/WLogin"))
 				;
 			else
