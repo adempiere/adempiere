@@ -23,7 +23,9 @@ import org.scalatest.GivenWhenThen
  * always attaches the message label (so a token expiring between
  * init() and submit is visible), and a successful password change
  * redeems the single-use token in the same transaction as the
- * password save with a conditional ExpireDate UPDATE (not by
+ * password save through the MADToken model (check the row's
+ * ExpireDate, then setExpireDate + saveEx; no raw UPDATE, no
+ * delete), wrapped in a Vavr Try around Trx.run (not by
  * deleting it or saving a separately expired row), keeping the row
  * as audit evidence because AD_Token has no IsActive column.
  * It runs without a database or a ZK session.
@@ -194,26 +196,55 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
 
   Feature("a successful password change invalidates the token (GHSA-4wpj-qvf7-mmcw, S3)") {
 
-    Scenario("the used token is redeemed in the same transaction as the password save, and the validity flag cleared after commit") {
+    Scenario("the used token is redeemed in the same transaction as the password save, and the validity flag cleared after Trx.run") {
       Given("the token re-validation passed and the new password is saved")
-      When("validateLogin commits the password change")
-      Then("the MADToken row is conditionally expired in the same transaction and the in-panel validity flag is cleared after commit")
+      When("validateLogin runs the password change in a Trx.run block")
+      Then("the MADToken row is expired through the model in the same Trx.run block wrapped in a Try, and the validity flag is cleared after the Try")
       assert(userSaveIndex >= 0, "validateLogin must still call user.saveEx()")
       assert(!validateLoginRegion.contains("user.save();"),
         "the password must be saved with user.saveEx() (checked), not the unchecked user.save()")
       assert(!validateLoginRegion.contains("deleteEx"),
         "the used token must be invalidated by expiry, not deleted with deleteEx")
-      assert(!validateLoginRegion.contains("usedToken.saveEx()"),
-        "the used token must be invalidated with a conditional UPDATE, not usedToken.saveEx()")
-      assert(!validateLoginRegion.contains("setExpireDate"),
-        "the used token must be invalidated with a conditional UPDATE, not setExpireDate on a separately saved row")
-      assert(validateLoginRegion.contains("Trx.createTrxName()"),
-        "validateLogin must create a transaction name for the password change and token redemption")
-      val setTrxIndex = validateLoginRegion.indexOf("user.set_TrxName(trxName)")
+      assert(!validateLoginRegion.contains("executeUpdateEx"),
+        "the used token must be redeemed through the MADToken model, not a raw DB.executeUpdateEx")
+      assert(!validateLoginRegion.contains("UPDATE AD_Token"),
+        "the used token must be redeemed through the MADToken model, not a raw UPDATE AD_Token")
+      assert(!validateLoginRegion.contains("DB."),
+        "validateLogin must not use DB directly after the raw-SQL redemption was replaced by the MADToken model")
+      assert(!source.contains("import org.compiere.util.DB;"),
+        "the DB import must be removed once validateLogin no longer uses DB")
+      assert(source.contains("import io.vavr.control.Try;"),
+        "validateLogin must import io.vavr.control.Try")
+      assert(!validateLoginRegion.contains("Trx.createTrxName"),
+        "validateLogin must not create the transaction manually with Trx.createTrxName; use Trx.run(...)")
+      assert(!validateLoginRegion.contains("Trx.get("),
+        "validateLogin must not commit or roll back manually with Trx.get(...); Trx.run handles that")
+      assert(!validateLoginRegion.contains(".rollback(true)"),
+        "validateLogin must not roll back manually; Trx.run rolls back on any exception")
+      assert(!validateLoginRegion.contains(".commit(true)"),
+        "validateLogin must not commit manually; Trx.run commits on success")
+      val tryOfMatcher = Pattern.compile("Try(\\.<[^>]+>)?\\.?of\\(").matcher(validateLoginRegion)
+      val tryOfIndex = if (tryOfMatcher.find()) tryOfMatcher.start() else -1
+      assert(tryOfIndex >= 0,
+        "validateLogin must wrap the password change and token redemption in a Try.of(...) block")
+      val trxRunIndex = validateLoginRegion.indexOf("Trx.run(")
+      assert(trxRunIndex >= 0,
+        "validateLogin must run the password change and token redemption in a Trx.run(...) block")
+      assert(tryOfIndex < trxRunIndex,
+        "Try.of(...) must wrap the Trx.run(...) block")
+      val lambdaParamMatcher = Pattern.compile("Trx\\.run\\(\\s*([a-z]+(?:[A-Z][a-zA-Z]*)+)\\s*->").matcher(validateLoginRegion)
+      assert(lambdaParamMatcher.find(),
+        "Trx.run must use a lambda with a descriptive camelCase transaction parameter (not a bare abbreviation)")
+      val transactionParam = lambdaParamMatcher.group(1)
+      assert(transactionParam != "trxName",
+        "the Trx.run lambda parameter must be a descriptive camelCase name, not trxName")
+      val setTrxIndex = validateLoginRegion.indexOf("user.set_TrxName(" + transactionParam + ")")
       assert(setTrxIndex >= 0,
-        "validateLogin must bind the user save to the transaction with user.set_TrxName(trxName)")
+        "validateLogin must bind the user save to the transaction with user.set_TrxName(" + transactionParam + ")")
       assert(setTrxIndex < userSaveIndex,
-        "user.set_TrxName(trxName) must come before user.saveEx()")
+        "user.set_TrxName(" + transactionParam + ") must come before user.saveEx()")
+      assert(trxRunIndex < setTrxIndex,
+        "Trx.run must open before user.set_TrxName(" + transactionParam + ")")
       val afterSave =
         if (userSaveIndex >= 0) validateLoginRegion.substring(userSaveIndex) else ""
       assert(afterSave.contains("new Query"),
@@ -222,25 +253,52 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "the Query must bind MADToken by TokenValue")
       assert(afterSave.contains("MADToken.COLUMNNAME_AD_User_ID"),
         "the Query must bind MADToken by AD_User_ID")
-      assert(afterSave.contains("DB.executeUpdateEx"),
-        "redemption must use DB.executeUpdateEx for the conditional token expiry")
-      assert(afterSave.contains("UPDATE AD_Token"),
-        "redemption must run an UPDATE on AD_Token")
-      assert(afterSave.contains("ExpireDate > ?"),
+      assert(afterSave.contains("resetTokenRecord == null"),
+        "redemption must throw when the MADToken row is missing")
+      assert(afterSave.contains("resetTokenRecord.getExpireDate()"),
+        "redemption must check the loaded MADToken row's ExpireDate")
+      assert(afterSave.contains("resetTokenRecord.getExpireDate() == null"),
+        "redemption must reject a MADToken row with no ExpireDate")
+      assert(afterSave.contains("!resetTokenRecord.getExpireDate().after(currentTimestamp)"),
         "redemption must only expire a token whose ExpireDate is still in the future (single-use)")
-      val commitIndex = afterSave.indexOf("Trx.get(trxName, false).commit(true)")
-      assert(commitIndex >= 0,
-        "validateLogin must commit the transaction with Trx.get(trxName, false).commit(true)")
-      assert(validateLoginRegion.contains(".rollback(true)"),
-        "validateLogin must roll the transaction back with .rollback(true) on failure")
-      val afterCommit =
-        if (commitIndex >= 0) afterSave.substring(commitIndex) else ""
+      assert(afterSave.contains("resetTokenRecord.setExpireDate(currentTimestamp)"),
+        "redemption must expire the loaded MADToken row through setExpireDate(currentTimestamp)")
+      assert(afterSave.contains("resetTokenRecord.saveEx()"),
+        "redemption must persist the expired MADToken row through saveEx()")
+      assert(afterSave.contains(transactionParam),
+        "the token Query must use the Trx.run transaction name")
+      val passwordResetTryIndex = validateLoginRegion.indexOf("passwordResetTry")
+      assert(passwordResetTryIndex >= 0 && passwordResetTryIndex < trxRunIndex,
+        "the Trx.run block must be assigned to a passwordResetTry Try")
+      val isFailureIndex = validateLoginRegion.indexOf("passwordResetTry.isFailure()")
+      assert(isFailureIndex >= 0 && isFailureIndex > trxRunIndex,
+        "validateLogin must check passwordResetTry.isFailure() after the Try.of/Trx.run block")
+      val tryFailureRegion =
+        if (tryOfIndex >= 0 && isFailureIndex > tryOfIndex)
+          validateLoginRegion.substring(tryOfIndex, isFailureIndex)
+        else ""
+      assert(!tryFailureRegion.isEmpty,
+        "a Try failure region must sit between Try.of(...) and the isFailure() check")
+      assert(tryFailureRegion.contains(".onFailure(throwable ->"),
+        "the Try must handle failures with .onFailure(throwable -> ...)")
+      assert(tryFailureRegion.contains("instanceof AdempiereException"),
+        "the Try onFailure must distinguish AdempiereException failures from generic ones")
+      assert(tryFailureRegion.contains("\"SaveError\""),
+        "the Try onFailure must fall back to SaveError for an AdempiereException without a message")
+      assert(tryFailureRegion.contains("lblMsgToken.setValue(\"Error\")"),
+        "the Try onFailure must display Error for non-AdempiereException failures")
+      assert(tryFailureRegion.contains("lblMsgToken.setValue("),
+        "the Try onFailure must display the failure on lblMsgToken")
+      assert(validateLoginRegion.substring(isFailureIndex, isFailureIndex + 80).contains("return"),
+        "validateLogin must return when passwordResetTry.isFailure()")
+      val afterTry =
+        if (isFailureIndex >= 0) validateLoginRegion.substring(isFailureIndex) else ""
       assert(booleanValidityFields.exists { field =>
         val pattern = Pattern.compile(
           "(^|[^\\w.])" + Pattern.quote(field) + "\\s*=\\s*false|this\\." +
             Pattern.quote(field) + "\\s*=\\s*false")
-        pattern.matcher(afterCommit).find()
-      }, "the in-panel token validity flag must be cleared after the transaction commits")
+        pattern.matcher(afterTry).find()
+      }, "the in-panel token validity flag must be cleared after the Try failure check")
     }
   }
 
@@ -264,9 +322,7 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
       val adempiereCatchIndex = validateLoginRegion.indexOf("catch (AdempiereException")
       assert(adempiereCatchIndex >= 0,
         "validateLogin must have a catch (AdempiereException ...) clause")
-      // Match the outer generic catch by its parameter name: the
-      // rollback guard inside the AdempiereException catch uses
-      // catch (Exception ignored), which must not be mistaken for it.
+      // Match the outer generic catch by its parameter name.
       val genericCatchIndex = validateLoginRegion.indexOf("catch (Exception e", adempiereCatchIndex + 1)
       assert(genericCatchIndex >= 0,
         "validateLogin must have a generic catch (Exception ...) clause after the AdempiereException catch")
@@ -283,8 +339,10 @@ class ValidateNewPassPanelResetToken extends AnyFeatureSpec with GivenWhenThen {
         "the generic Exception catch must display Error")
       assert(genericCatchBody.contains("return"),
         "the generic Exception catch must return instead of propagating")
-      assert(validateLoginRegion.substring(adempiereCatchIndex).contains(".rollback(true)"),
-        "the outer catches must roll back the transaction with .rollback(true) when trxName is set")
+      assert(!validateLoginRegion.substring(adempiereCatchIndex).contains(".rollback(true)"),
+        "the outer catches must not roll back manually; Trx.run rolls back on any exception")
+      assert(!validateLoginRegion.substring(adempiereCatchIndex).contains("Trx.get("),
+        "the outer catches must not use Trx.get(...); Trx.run handles commit and rollback")
     }
   }
 

@@ -26,6 +26,8 @@ package org.adempiere.webui.panel;
 import java.sql.Timestamp;
 import java.util.Properties;
 
+import io.vavr.control.Try;
+
 import org.adempiere.webui.LayoutUtils;
 import org.adempiere.webui.apps.AEnv;
 import org.adempiere.webui.component.ConfirmPanel;
@@ -41,7 +43,6 @@ import org.adempiere.webui.window.LoginWindow;
 import org.compiere.model.MSession;
 import org.compiere.model.MUser;
 import org.compiere.model.Query;
-import org.compiere.util.DB;
 import org.compiere.util.Env;
 import org.compiere.util.KeyNamePair;
 import org.compiere.util.Language;
@@ -287,7 +288,6 @@ public class NewPassPanel extends Window implements EventListener
     **/
     public void validateLogin()
     {
-        String trxName = null;
         try {
         // Re-validate the URL reset token on the server before any
         // password mutation: the init() check is only a UI hint.
@@ -307,34 +307,57 @@ public class NewPassPanel extends Window implements EventListener
 		
         Login login = new Login(ctx);
         String userName;
-        MUser user = null;
-			user = MUser.get(Env.getCtx(), userId);
+        final MUser user = MUser.get(Env.getCtx(), userId);
 		if(user == null) 
 			return;
 		userName = user.getValue();
-        trxName = Trx.createTrxName();
-        user.set_TrxName(trxName);
-        user.setPassword(txtNewPassword.getValue());
-        user.saveEx();
-        // Redeem the single-use reset token in the same transaction as
-        // the password change: expire it only if the row still exists
-        // for this token + user and its ExpireDate is still in the
-        // future (keeping the row as audit evidence; AD_Token has no
-        // IsActive column). If the row is missing or already redeemed,
-        // throw so the outer catch rolls the whole transaction back.
-        MADToken usedToken = new Query(Env.getCtx(), MADToken.Table_Name,
-                MADToken.COLUMNNAME_TokenValue + " = ? AND " + MADToken.COLUMNNAME_AD_User_ID + " = ?", trxName)
-                .setParameters(resetToken, userId).first();
-        if (usedToken == null)
-            throw new AdempiereException("Token Not Valid");
-        int updated = DB.executeUpdateEx("UPDATE AD_Token SET ExpireDate=? WHERE AD_Token_ID=? AND ExpireDate > ? AND AD_User_ID=?",
-                new Object[]{new Timestamp(System.currentTimeMillis()), usedToken.get_ID(), new Timestamp(System.currentTimeMillis()), userId}, trxName);
-        if (updated != 1)
-            throw new AdempiereException("Token Not Valid");
-        Trx.get(trxName, false).commit(true);
-        trxName = null;
+        String newPassword = txtNewPassword.getValue();
+        // The Try owns display of password-change / token-redemption
+        // failures only; the outer try/catch still guards the rest of
+        // validateLogin (re-validation, password match, BrowserToken
+        // and role login). On failure, return before clearing the
+        // validity flag or continuing to the login flow.
+        Try<Void> passwordResetTry = Try.<Void>of(() -> {
+            Trx.run(passwordResetTransactionName -> {
+                user.set_TrxName(passwordResetTransactionName);
+                user.setPassword(newPassword);
+                user.saveEx();
+                // Redeem the single-use reset token in the same transaction
+                // as the password change, through the MADToken model:
+                // check the loaded row's ExpireDate, then expire it and
+                // saveEx() (keeping the row as audit evidence; AD_Token
+                // has no IsActive column). This replaces the conditional
+                // UPDATE: the model check-then-save relies on this single
+                // transaction to serialize the password change and token
+                // consumption atomically, so a stale validity check now
+                // rolls the whole transaction back instead of consuming a
+                // dead token. If the row is missing or already expired /
+                // consumed, throw so Trx.run rolls everything back and
+                // the password is not changed.
+                MADToken resetTokenRecord = new Query(Env.getCtx(), MADToken.Table_Name,
+                        MADToken.COLUMNNAME_TokenValue + " = ? AND " + MADToken.COLUMNNAME_AD_User_ID + " = ?", passwordResetTransactionName)
+                        .setParameters(resetToken, userId).first();
+                if (resetTokenRecord == null)
+                    throw new AdempiereException("Token Not Valid");
+                Timestamp currentTimestamp = new Timestamp(System.currentTimeMillis());
+                if (resetTokenRecord.getExpireDate() == null || !resetTokenRecord.getExpireDate().after(currentTimestamp))
+                    throw new AdempiereException("Token Not Valid");
+                resetTokenRecord.setExpireDate(currentTimestamp);
+                resetTokenRecord.saveEx();
+            });
+            return null;
+        }).onFailure(throwable -> {
+            if (throwable instanceof AdempiereException) {
+                String message = throwable.getMessage();
+                lblMsgToken.setValue(message != null && !message.isEmpty() ? message : "SaveError");
+            } else {
+                lblMsgToken.setValue("Error");
+            }
+        });
+        if (passwordResetTry.isFailure())
+            return;
         resetTokenValid = false;
-        String userPassword = txtNewPassword.getValue();
+        String userPassword = newPassword;
 
         //check is token
         String token = (String) txtNewPassword.getAttribute("user.token.hash");
@@ -384,24 +407,12 @@ public class NewPassPanel extends Window implements EventListener
         }
     catch (AdempiereException e)
     {
-        if (trxName != null) {
-            try {
-                Trx.get(trxName, false).rollback(true);
-            } catch (Exception ignored) {
-            }
-        }
         lblMsgToken.setValue(e.getMessage() != null && !e.getMessage().isEmpty()
                 ? e.getMessage() : "SaveError");
         return;
     }
     catch (Exception e)
     {
-        if (trxName != null) {
-            try {
-                Trx.get(trxName, false).rollback(true);
-            } catch (Exception ignored) {
-            }
-        }
         lblMsgToken.setValue("Error");
         return;
     }
