@@ -22,6 +22,9 @@
   <property name="scalatest.version" value="3.2.10"/>
   <property name="scala-asm.version" value="9.5.0-scala-1"/>
   <property name="scala-library.version" value="2.13.10"/>
+  <property name="mockito.version" value="3.6.0"/>
+  <property name="byte-buddy.version" value="1.10.15"/>
+  <property name="objenesis.version" value="3.1"/>
 
   <property name="scala.deps.dir" location="${basedir}/.scala-deps"/>
   <property name="scala.main.classes" location="${basedir}/build/scala-classes"/>
@@ -100,6 +103,16 @@
          dest="${scala.deps.dir}" skipexisting="true"/>
     <get src="${maven.central}/org/scala-lang/modules/scala-xml_3/2.1.0/scala-xml_3-2.1.0.jar"
          dest="${scala.deps.dir}" skipexisting="true"/>
+    <get src="${maven.central}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar"
+         dest="${scala.deps.dir}" skipexisting="true"/>
+    <get src="${maven.central}/org/mockito/mockito-inline/${mockito.version}/mockito-inline-${mockito.version}.jar"
+         dest="${scala.deps.dir}" skipexisting="true"/>
+    <get src="${maven.central}/net/bytebuddy/byte-buddy/${byte-buddy.version}/byte-buddy-${byte-buddy.version}.jar"
+         dest="${scala.deps.dir}" skipexisting="true"/>
+    <get src="${maven.central}/net/bytebuddy/byte-buddy-agent/${byte-buddy.version}/byte-buddy-agent-${byte-buddy.version}.jar"
+         dest="${scala.deps.dir}" skipexisting="true"/>
+    <get src="${maven.central}/org/objenesis/objenesis/${objenesis.version}/objenesis-${objenesis.version}.jar"
+         dest="${scala.deps.dir}" skipexisting="true"/>
   </target>
 
   <path id="scala.compiler.path">
@@ -139,6 +152,11 @@
       <include name="scalatest-compatible-*.jar"/>
       <include name="scalactic_3-*.jar"/>
       <include name="scala-xml_3-*.jar"/>
+      <include name="mockito-core-*.jar"/>
+      <include name="mockito-inline-*.jar"/>
+      <include name="byte-buddy-*.jar"/>
+      <include name="byte-buddy-agent-*.jar"/>
+      <include name="objenesis-*.jar"/>
     </fileset>
   </path>
 

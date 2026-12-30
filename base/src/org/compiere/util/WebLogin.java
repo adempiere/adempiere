@@ -260,7 +260,8 @@ public class WebLogin
 		{
 			log.info("** submit " + m_email + "/" + m_password + " - AddrConf=" + m_addressConfirm);
 			//	we have a record for address update
-			if (m_wu != null && m_wu.isLoggedIn() && m_addressConfirm)	//	address update
+			boolean authenticatedAddressConfirm = m_wu != null && m_wu.isLoggedIn() && m_addressConfirm;
+			if (authenticatedAddressConfirm)	//	address update
 				;
 			else	//	Submit - always re-load user record
 				m_wu = WebUser.get (m_ctx, m_email, null, false); //	load w/o password check direct
@@ -271,7 +272,9 @@ public class WebLogin
 				if (passwordNew == null)
 					passwordNew = "";
 				boolean passwordChange = passwordNew.length() > 0 && !passwordNew.equals(m_password);
-				if (m_addressConfirm || m_wu.login (m_password))
+				// AddressConfirm alone authorizes only non-password updates.
+				// Password changes require an authenticated session or current password.
+				if ((m_addressConfirm && !passwordChange) || authenticatedAddressConfirm || m_wu.login (m_password))
 				{
 					//	Create / set session
 					if (m_wu.isLoggedIn())
