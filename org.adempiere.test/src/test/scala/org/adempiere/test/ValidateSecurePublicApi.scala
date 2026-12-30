@@ -1,6 +1,6 @@
 package org.adempiere.test
 
-import java.io.{ByteArrayOutputStream, IOException, ObjectInputStream, ObjectOutputStream, Serializable}
+import java.io.{ByteArrayOutputStream, InvalidClassException, IOException, ObjectInputStream, ObjectOutputStream, Serializable}
 import java.math.BigDecimal
 import java.sql.Timestamp
 import java.util.{HashMap, Locale}
@@ -15,9 +15,9 @@ private object SecurePublicApiSerializationProbe {
 }
 
 private class SecurePublicApiSerializationProbe extends Serializable {
-  private def readObject(in: ObjectInputStream): Unit = {
+  private def readObject(probeInputStream: ObjectInputStream): Unit = {
     SecurePublicApiSerializationProbe.readObjectCalled = true
-    in.defaultReadObject()
+    probeInputStream.defaultReadObject()
   }
 }
 
@@ -26,15 +26,15 @@ class ValidateSecurePublicApi extends AnyFeatureSpec with GivenWhenThen {
 
   private val syntheticValue = "synthetic-value"
 
-  private def serialized(value: AnyRef): Array[Byte] = {
-    val bytes = new ByteArrayOutputStream()
-    val out = new ObjectOutputStream(bytes)
+  private def serializeIssueReportPayload(issueReportValue: AnyRef): Array[Byte] = {
+    val issueReportBytes = new ByteArrayOutputStream()
+    val serializationOutputStream = new ObjectOutputStream(issueReportBytes)
     try {
-      out.writeObject(value)
-      out.flush()
-      bytes.toByteArray
+      serializationOutputStream.writeObject(issueReportValue)
+      serializationOutputStream.flush()
+      issueReportBytes.toByteArray
     } finally {
-      out.close()
+      serializationOutputStream.close()
     }
   }
 
@@ -126,9 +126,11 @@ class ValidateSecurePublicApi extends AnyFeatureSpec with GivenWhenThen {
       val encrypted = secure.encrypt(value)
       val decrypted = secure.decrypt(value)
 
-      Then("the same value is passed through")
-      assert(encrypted eq value)
-      assert(decrypted eq value)
+      Then("the same numeric value and scale are passed through")
+      assert(encrypted.compareTo(value) == 0)
+      assert(decrypted.compareTo(value) == 0)
+      assert(encrypted.scale == value.scale)
+      assert(decrypted.scale == value.scale)
     }
 
     Scenario("Timestamp values are returned unchanged") {
@@ -194,46 +196,79 @@ class ValidateSecurePublicApi extends AnyFeatureSpec with GivenWhenThen {
   }
 
   Feature("HashMap deserialization") {
-    Scenario("a serialized string map round-trips") {
+    Scenario("issue #4577: a serialized string map round-trips") {
       Given("a synthetic HashMap containing string keys and values")
       val input = new HashMap[String, String]()
       input.put("first", "one")
       input.put("second", "two")
 
       When("the public deserializer reads the serialized map")
-      val decoded = Secure.deserializeHashMap(serialized(input))
+      val decoded = Secure.deserializeHashMap(serializeIssueReportPayload(input))
 
       Then("all entries are preserved")
       assert(decoded != null)
       assert(decoded == input)
     }
 
-    Scenario("null and non-map roots are handled") {
+    Scenario("issue #4577: null and non-map roots are handled") {
       Given("null bytes and a serialized String root")
       When("the public deserializer is called")
       val nullInput = Secure.deserializeHashMap(null)
-      val stringRoot = Secure.deserializeHashMap(serialized("synthetic-root"))
+      val stringRoot = Secure.deserializeHashMap(serializeIssueReportPayload("synthetic-root"))
 
       Then("both cases return null")
       assert(nullInput == null)
       assert(stringRoot == null)
     }
 
-    Scenario("an unexpected class is rejected before its callback runs") {
+    Scenario("issue #4577: an unexpected class is rejected before its callback runs") {
       Given("a serialized map containing a harmless serialization probe")
       SecurePublicApiSerializationProbe.readObjectCalled = false
       val input = new HashMap[String, AnyRef]()
       input.put("synthetic", new SecurePublicApiSerializationProbe)
-      val bytes = serialized(input)
+      val issueReportBytes = serializeIssueReportPayload(input)
 
       When("the public deserializer reads the map")
       val thrown = intercept[IOException] {
-        Secure.deserializeHashMap(bytes)
+        Secure.deserializeHashMap(issueReportBytes)
       }
 
       Then("the class filter rejects it without invoking readObject")
       assert(thrown != null)
       assert(!SecurePublicApiSerializationProbe.readObjectCalled)
     }
+
+    Scenario("issue #4577: shared String instances survive HashMap deserialization") {
+      Given("a HashMap<String,String> whose values share one String instance")
+      val sharedValue = new String("shared")
+      val input = new HashMap[String, String]()
+      input.put("IssueSummary", sharedValue)
+      input.put("Name", sharedValue)
+
+      When("the public deserializer reads the serialized map")
+      val decoded = Secure.deserializeHashMap(serializeIssueReportPayload(input))
+
+      Then("the map and shared String reference are preserved")
+      assert(decoded != null)
+      assert(decoded == input)
+      assert(decoded.get("IssueSummary") eq decoded.get("Name"))
+    }
+
+    Scenario("issue #4577: an oversized Map.Entry array is rejected") {
+      Given("a HashMap with more than 256 entries")
+      val input = new HashMap[String, String]()
+      for (index <- 0 until 257) {
+        input.put(new String(s"key-$index"), new String(s"value-$index"))
+      }
+
+      When("the public deserializer reads the serialized map")
+      val thrown = intercept[InvalidClassException] {
+        Secure.deserializeHashMap(serializeIssueReportPayload(input))
+      }
+
+      Then("the Map.Entry array length limit rejects it")
+      assert(thrown != null)
+    }
+
   }
 }

@@ -130,6 +130,10 @@ public class Secure implements SecureInterface
 	/** Allow only the classes used by the issue-report HashMap<String,String> payload. */
 	private static final ObjectInputFilter ISSUE_REPORT_FILTER = filter -> {
 		Class<?> serialClass = filter.serialClass();
+		if (serialClass == null)
+			return ObjectInputFilter.Status.UNDECIDED;
+		if (serialClass == Map.Entry[].class && filter.arrayLength() > 256)
+			return ObjectInputFilter.Status.REJECTED;
 		if (serialClass == HashMap.class || serialClass == String.class
 			|| serialClass == Map.Entry[].class)
 			return ObjectInputFilter.Status.ALLOWED;
@@ -148,10 +152,20 @@ public class Secure implements SecureInterface
 	{
 		if (bytes == null)
 			return null;
-		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes)))
+		try (ObjectInputStream issueReportInputStream = new ObjectInputStream(new ByteArrayInputStream(bytes)))
 		{
-			in.setObjectInputFilter(ISSUE_REPORT_FILTER);
-			Object value = in.readObject();
+			ObjectInputFilter jvmWideFilter = ObjectInputFilter.Config.getSerialFilter();
+			ObjectInputFilter issueReportFilter = ISSUE_REPORT_FILTER;
+			if (jvmWideFilter != null)
+			{
+				issueReportFilter = filter -> {
+					if (jvmWideFilter.checkInput(filter) == ObjectInputFilter.Status.REJECTED)
+						return ObjectInputFilter.Status.REJECTED;
+					return ISSUE_REPORT_FILTER.checkInput(filter);
+				};
+			}
+			issueReportInputStream.setObjectInputFilter(issueReportFilter);
+			Object value = issueReportInputStream.readObject();
 			if (!(value instanceof HashMap))
 				return null;
 			HashMap<?,?> map = (HashMap<?,?>) value;

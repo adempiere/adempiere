@@ -14,35 +14,35 @@ private object IssueReportDeserializationProbe {
 }
 
 private class IssueReportDeserializationProbe extends Serializable {
-  private def readObject(in: ObjectInputStream): Unit = {
+  private def readObject(probeInputStream: ObjectInputStream): Unit = {
     IssueReportDeserializationProbe.readObjectCalled = true
-    in.defaultReadObject()
+    probeInputStream.defaultReadObject()
   }
 }
 
 /** Regression guard for the ISSUE parameter of the issue-report flow. */
 class ValidateIssueReportDeserialization extends AnyFeatureSpec with GivenWhenThen {
 
-  private def serializedHex(value: AnyRef): String = {
-    val bytes = new ByteArrayOutputStream()
-    val out = new ObjectOutputStream(bytes)
+  private def serializeIssueReportHex(issueReportValue: AnyRef): String = {
+    val issueReportBytes = new ByteArrayOutputStream()
+    val issueReportOutputStream = new ObjectOutputStream(issueReportBytes)
     try {
-      out.writeObject(value)
-      out.flush()
-      Secure.convertToHexString(bytes.toByteArray)
+      issueReportOutputStream.writeObject(issueReportValue)
+      issueReportOutputStream.flush()
+      Secure.convertToHexString(issueReportBytes.toByteArray)
     } finally {
-      out.close()
+      issueReportOutputStream.close()
     }
   }
 
   Feature("ISSUE deserialization accepts only the expected string map") {
 
-    Scenario("a different serialized value type is rejected before readObject runs") {
+    Scenario("issue #4577: a different serialized value type is rejected before readObject runs") {
       Given("an ISSUE value containing a harmless non-String serialization probe")
       IssueReportDeserializationProbe.readObjectCalled = false
       val input = new HashMap[String, AnyRef]()
       input.put("IssueSummary", new IssueReportDeserializationProbe)
-      val hexInput = serializedHex(input)
+      val hexInput = serializeIssueReportHex(input)
 
       When("the public MIssue factory receives the ISSUE value")
       val issue = MIssue.create(new Properties(), hexInput)
@@ -53,7 +53,7 @@ class ValidateIssueReportDeserialization extends AnyFeatureSpec with GivenWhenTh
       assert(issue == null, "an invalid ISSUE value must not create an issue")
     }
 
-    Scenario("malformed hex is rejected") {
+    Scenario("issue #4577: malformed hex is rejected") {
       Given("an ISSUE value that is not valid hexadecimal")
 
       When("the public MIssue factory receives it")
@@ -63,9 +63,9 @@ class ValidateIssueReportDeserialization extends AnyFeatureSpec with GivenWhenTh
       assert(issue == null, "malformed hex must not create an issue")
     }
 
-    Scenario("a serialized value with the wrong root type is rejected") {
+    Scenario("issue #4577: a serialized value with the wrong root type is rejected") {
       Given("a serialized String instead of a HashMap")
-      val hexInput = serializedHex("not a map")
+      val hexInput = serializeIssueReportHex("not a map")
 
       When("the public MIssue factory receives it")
       val issue = MIssue.create(new Properties(), hexInput)
@@ -74,26 +74,26 @@ class ValidateIssueReportDeserialization extends AnyFeatureSpec with GivenWhenTh
       assert(issue == null, "a non-HashMap root must not create an issue")
     }
 
-    Scenario("a serialized HashMap of strings remains valid") {
+    Scenario("issue #4577: a serialized HashMap of strings remains valid") {
       Given("the existing serialized representation of an issue report")
       val input = new HashMap[String, String]()
       input.put("IssueSummary", "valid issue")
       input.put("Name", "GardenWorld")
 
       When("the public decoder reads the same bytes")
-      val decoded = Secure.deserializeHashMap(Secure.convertHexString(serializedHex(input)))
+      val decoded = Secure.deserializeHashMap(Secure.convertHexString(serializeIssueReportHex(input)))
 
       Then("all string keys and values are preserved")
       assert(decoded != null, "a valid HashMap<String,String> must still be accepted")
       assert(decoded == input, "valid issue-report entries must survive decoding unchanged")
     }
 
-    Scenario("an empty HashMap of strings remains valid") {
+    Scenario("issue #4577: an empty HashMap of strings remains valid") {
       Given("an empty serialized HashMap")
       val input = new HashMap[String, String]()
 
       When("the public decoder reads it")
-      val decoded = Secure.deserializeHashMap(Secure.convertHexString(serializedHex(input)))
+      val decoded = Secure.deserializeHashMap(Secure.convertHexString(serializeIssueReportHex(input)))
 
       Then("the empty map is preserved")
       assert(decoded != null, "an empty HashMap<String,String> must still be accepted")
