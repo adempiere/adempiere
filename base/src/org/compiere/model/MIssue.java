@@ -16,12 +16,10 @@
  *****************************************************************************/
 package org.compiere.model;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.CharArrayWriter;
 import java.io.FileNotFoundException;
 import java.io.InputStreamReader;
-import java.io.ObjectInputStream;
 import java.io.ObjectOutput;
 import java.io.ObjectOutputStream;
 import java.io.PrintWriter;
@@ -93,10 +91,10 @@ public class MIssue extends X_AD_Issue
 		HashMap<String, String> hmIn = null;
 		try		//	encode in report
 		{
-			byte[] byteArray = Secure.convertHexString(hexInput);	
-			ByteArrayInputStream bIn = new ByteArrayInputStream(byteArray);
-			ObjectInputStream oIn = new ObjectInputStream(bIn);
-			hmIn = (HashMap<String, String>) oIn.readObject();
+			byte[] byteArray = Secure.convertHexString(hexInput);
+			hmIn = Secure.deserializeHashMap(byteArray);
+			if (hmIn == null)
+				return null;
 		}
 		catch (Exception e) 
 		{
