@@ -66,10 +66,11 @@ class ValidateWebLoginPasswordChange extends AnyFeatureSpec with GivenWhenThen {
       override def apply(): Unit = body
     }
 
-  /** A mock WebUser with an in-memory password and login state. */
+  /** A mock WebUser with separate pending and persisted password state. */
   private final class UserState(val id: Int, initialPassword: String = oldPassword) {
     var loggedIn = false
     var acceptedPassword = initialPassword
+    var pendingPassword = initialPassword
     var storedPassword = initialPassword
     val user: WebUser = Mockito.mock(classOf[WebUser])
 
@@ -86,17 +87,21 @@ class ValidateWebLoginPasswordChange extends AnyFeatureSpec with GivenWhenThen {
         }
       })
     Mockito.when(user.getPassword()).thenAnswer(new Answer[String] {
-      override def answer(invocation: InvocationOnMock): String = storedPassword
+      override def answer(invocation: InvocationOnMock): String = pendingPassword
     })
     Mockito.doAnswer(new Answer[Object] {
       override def answer(invocation: InvocationOnMock): Object = {
-        val password = invocation.getArgument[String](0)
-        storedPassword = password
-        if (id == 0)
-          acceptedPassword = password
+        pendingPassword = invocation.getArgument[String](0)
         null
       }
     }).when(user).setPassword(ArgumentMatchers.nullable(classOf[String]))
+    Mockito.when(user.save()).thenAnswer(new Answer[Boolean] {
+      override def answer(invocation: InvocationOnMock): Boolean = {
+        storedPassword = pendingPassword
+        acceptedPassword = storedPassword
+        true
+      }
+    })
   }
 
   private final class UpdateRecorder {
@@ -243,12 +248,15 @@ class ValidateWebLoginPasswordChange extends AnyFeatureSpec with GivenWhenThen {
             recorder.passwordUpdates += 1
             user.setPassword(request.getParameter("PasswordNew"))
           }
-          true
+          user.save()
         }
       })
 
       val fixture = new Fixture(state, parameters, addressConfirm, authenticated, mode)
       fixture.login.action()
+      assert(state.pendingPassword == state.storedPassword, "unsaved password")
+      val expectedSaves = if (mode == "password" || recorder.calls > 0) 1 else 0
+      Mockito.verify(state.user, Mockito.times(expectedSaves)).save()
       Result(fixture.message, state.storedPassword, state.loggedIn,
         recorder.calls, recorder.passwordUpdates)
     } finally {

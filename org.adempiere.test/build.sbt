@@ -34,7 +34,9 @@ libraryDependencies ++= Seq(
   "org.scalactic" %% "scalactic" % "3.2.9",
   "org.scalatest" %% "scalatest" % "3.2.9" % "test",
   "org.scalatest" %% "scalatest-freespec" % "3.2.9" % "test",
-  "org.scalatest" %% "scalatest-featurespec" % "3.2.9" % "test"
+  "org.scalatest" %% "scalatest-featurespec" % "3.2.9" % "test",
+  "org.mockito" % "mockito-core" % "3.6.0" % Test,
+  "org.mockito" % "mockito-inline" % "3.6.0" % Test
 )
 
 //Documentation here ~compilehttps://github.com/earldouglas/xsbt-web-plugin/blob/master/docs/2.0.md
