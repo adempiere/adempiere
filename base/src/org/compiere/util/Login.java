@@ -580,6 +580,19 @@ public class Login
 		if (role == null)
 			throw new IllegalArgumentException("Role missing");
 
+		//  Return clients only for a role assigned to the current user.
+		//  The AJAX callers pass the role from the request, and the loop
+		//  below updates the session context with it.
+		int currentUserId = Env.getContextAsInt(m_ctx, "#AD_User_ID");
+		if (currentUserId > 0 && new Query(m_ctx, "AD_User_Roles",
+				"AD_User_ID=? AND AD_Role_ID=? AND IsActive=?", null)
+				.setParameters(currentUserId, role.getKey(), true).first() == null)
+		{
+			log.warning("Role " + role.getKey() + " is not assigned to user "
+				+ currentUserId);
+			return new KeyNamePair[0];
+		}
+
 	//	s_log.fine("loadClients - Role: " + role.toStringX());
 
 		ArrayList<KeyNamePair> list = new ArrayList<KeyNamePair>();
@@ -626,9 +639,9 @@ public class Login
 						}
 					}
 
-					int AD_Client_ID =row._3;
+					int clientId =row._3;
 					String Name = row._4;
-					KeyNamePair keyNamePair = new KeyNamePair(AD_Client_ID, Name);
+					KeyNamePair keyNamePair = new KeyNamePair(clientId, Name);
 					list.add(keyNamePair);
 				});
 			}

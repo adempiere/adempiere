@@ -66,6 +66,10 @@ Test / javaSource := baseDirectory.value / sourceDirectoryTest / "src" / "test" 
 Compile / scalaSource := baseDirectory.value / sourceDirectoryTest / "src" / "main" / "scala"
 Test / scalaSource := baseDirectory.value / sourceDirectoryTest / "src" / "test" / "scala"
 
+val adempiereJavaSources = Seq(
+  "serverApps/src/main/servlet",
+  "org.compiere.mobile/WEB-INF/src"
+)
 Compile / javaSource := baseDirectory.value / "org.eevolution.warehouse" / "src" / "main" / "java" / "ui" / "zk"
 
 Compile / unmanagedClasspath += file(sourceAdempiere + "/bin")
