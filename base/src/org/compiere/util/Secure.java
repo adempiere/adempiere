@@ -16,12 +16,18 @@
  *****************************************************************************/
 package org.compiere.util;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
 import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
 import java.security.AlgorithmParameters;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -120,6 +126,46 @@ public class Secure implements SecureInterface
 		}
 		return null;
 	}   //  convertToHexString
+
+	/** Allow only the classes used by the issue-report HashMap<String,String> payload. */
+	private static final ObjectInputFilter ISSUE_REPORT_FILTER = filter -> {
+		Class<?> serialClass = filter.serialClass();
+		if (serialClass == HashMap.class || serialClass == String.class
+			|| serialClass == Map.Entry[].class)
+			return ObjectInputFilter.Status.ALLOWED;
+		return ObjectInputFilter.Status.REJECTED;
+	};
+
+	/**
+	 * Deserialize an issue-report map without resolving arbitrary classes.
+	 * @param bytes serialized bytes
+	 * @return the decoded map, or null for an unexpected root or value type
+	 * @throws IOException if the stream or its class filter rejects the input
+	 * @throws ClassNotFoundException if a class cannot be resolved
+	 */
+	@SuppressWarnings("unchecked")
+	public static HashMap<String,String> deserializeHashMap (byte[] bytes) throws IOException, ClassNotFoundException
+	{
+		if (bytes == null)
+			return null;
+		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes)))
+		{
+			in.setObjectInputFilter(ISSUE_REPORT_FILTER);
+			Object value = in.readObject();
+			if (!(value instanceof HashMap))
+				return null;
+			HashMap<?,?> map = (HashMap<?,?>) value;
+			for (Map.Entry<?,?> entry : map.entrySet())
+			{
+				Object key = entry.getKey();
+				Object mapValue = entry.getValue();
+				if ((key != null && !(key instanceof String))
+					|| (mapValue != null && !(mapValue instanceof String)))
+					return null;
+			}
+			return (HashMap<String,String>) map;
+		}
+	}   //  deserializeHashMap
 
 
 	/**************************************************************************
