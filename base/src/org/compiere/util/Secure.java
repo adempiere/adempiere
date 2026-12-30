@@ -132,7 +132,8 @@ public class Secure implements SecureInterface
 		Class<?> serialClass = filter.serialClass();
 		if (serialClass == null)
 			return ObjectInputFilter.Status.UNDECIDED;
-		if (serialClass == Map.Entry[].class && filter.arrayLength() > 256)
+		if (serialClass == Map.Entry[].class
+			&& (filter.depth() > 1 || filter.arrayLength() > 256))
 			return ObjectInputFilter.Status.REJECTED;
 		if (serialClass == HashMap.class || serialClass == String.class
 			|| serialClass == Map.Entry[].class)
