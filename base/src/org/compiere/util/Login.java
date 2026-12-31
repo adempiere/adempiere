@@ -727,10 +727,13 @@ public class Login
 		if (tryRole.isFailure())
 			return null;
 
-		//  Client Info
-		Env.setContext(m_ctx, "#AD_Client_ID", client.getKey());
-		Env.setContext(m_ctx, "#AD_Client_Name", client.getName());
-		Ini.setProperty(Ini.P_CLIENT, client.getName());
+		//  Client Info - only when the role has organizations in this client
+		if (!list.isEmpty())
+		{
+			Env.setContext(m_ctx, "#AD_Client_ID", client.getKey());
+			Env.setContext(m_ctx, "#AD_Client_Name", client.getName());
+			Ini.setProperty(Ini.P_CLIENT, client.getName());
+		}
 
 		retValue = new KeyNamePair[list.size()];
 		list.toArray(retValue);
