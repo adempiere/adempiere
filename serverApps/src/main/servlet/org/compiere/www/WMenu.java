@@ -18,11 +18,10 @@ package org.compiere.www;
 
 import java.io.IOException;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Enumeration;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 
 import javax.servlet.RequestDispatcher;
@@ -45,6 +44,10 @@ import org.adempiere.legacy.apache.ecs.xhtml.table;
 import org.adempiere.legacy.apache.ecs.xhtml.td;
 import org.adempiere.legacy.apache.ecs.xhtml.tr;
 import org.compiere.model.MForm;
+import org.compiere.model.MClient;
+import org.compiere.model.MOrg;
+import org.compiere.model.MUser;
+import org.compiere.model.Query;
 import org.compiere.model.MTree;
 import org.compiere.model.MTreeNode;
 import org.compiere.util.CLogger;
@@ -53,6 +56,8 @@ import org.compiere.util.Env;
 import org.compiere.util.KeyNamePair;
 import org.compiere.util.Login;
 import org.compiere.util.Msg;
+import org.compiere.util.Trx;
+import org.compiere.util.Util;
 import org.compiere.util.WebDoc;
 import org.compiere.util.WebEnv;
 import org.compiere.util.WebSessionCtx;
@@ -176,8 +181,8 @@ public class WMenu extends HttpServlet
 		log.fine("doPost - Create Menu");
 		
 		//  Get Session attributes
-	  	WebSessionCtx wsc = WebSessionCtx.get(request);
-		if (wsc == null)
+		WebSessionCtx webSessionContext = WebSessionCtx.get(request);
+		if (webSessionContext == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, null);
 			return;
@@ -199,81 +204,73 @@ public class WMenu extends HttpServlet
 		if (role == null || client == null || org == null)
 		{
 			WebUtil.createTimeoutPage(request, response, this, 
-				Msg.getMsg(wsc.ctx, "ParameterMissing"));
+				Msg.getMsg(webSessionContext.ctx, "ParameterMissing"));
 			return;
 		}
 
 		//  Get Info from Context - User, Role, Client
-		int AD_User_ID = Env.getAD_User_ID(wsc.ctx);
-		int AD_Role_ID = Env.getAD_Role_ID(wsc.ctx);
-		int AD_Client_ID = Env.getAD_Client_ID(wsc.ctx);
+		int userId = Env.getAD_User_ID(webSessionContext.ctx);
+		int roleId = Env.getAD_Role_ID(webSessionContext.ctx);
+		int clientId = Env.getAD_Client_ID(webSessionContext.ctx);
 		//  Not available in context yet - Org, Warehouse
-		int AD_Org_ID = -1;
-		int M_Warehouse_ID = -1;
+		int organizationId = -1;
+		int warehouseId = -1;
 
-		//  Get latest info from context
+		//  Parse the requested role, client, organization and warehouse
+		//  into local variables.
+		int requestedRoleId = -1;
+		int requestedClientId = -1;
 		try
 		{
-			int req_role = Integer.parseInt(role);
-			if (req_role != AD_Role_ID)
-			{
-				log.fine("AD_Role_ID - changed from " + AD_Role_ID);
-				AD_Role_ID = req_role;
-				Env.setContext(wsc.ctx, "#AD_Role_ID", AD_Role_ID);
-			}
-			log.fine("AD_Role_ID = " + AD_Role_ID);
-			//
-			int req_client = Integer.parseInt(client);
-			if (req_client != AD_Client_ID)
-			{
-				log.fine("AD_Client_ID - changed from " + AD_Client_ID);
-				AD_Client_ID = req_client;
-				Env.setContext(wsc.ctx, "#AD_Client_ID", AD_Client_ID);
-			}
-			log.fine("AD_Client_ID = " + AD_Client_ID);
-			//
-			AD_Org_ID = Integer.parseInt(org);
-			log.fine("AD_Org_ID = " + AD_Org_ID);
-			//
+			requestedRoleId = Integer.parseInt(role);
+			requestedClientId = Integer.parseInt(client);
+			organizationId = Integer.parseInt(org);
 			if (wh.length() > 0)
-			{
-				M_Warehouse_ID = Integer.parseInt(wh);
-				log.fine("M_Warehouse_ID = " + M_Warehouse_ID);
-			}
+				warehouseId = Integer.parseInt(wh);
 		}
 		catch (Exception e)
 		{
 			log.log(Level.SEVERE, "Parameter", e);
 			WebUtil.createTimeoutPage(request, response, this, 
-				Msg.getMsg(wsc.ctx, "ParameterMissing"));
+				Msg.getMsg(webSessionContext.ctx, "ParameterMissing"));
 			return;
 		}
+		log.fine("AD_Role_ID = " + requestedRoleId);
+		log.fine("AD_Client_ID = " + requestedClientId);
+		log.fine("AD_Org_ID = " + organizationId);
+		log.fine("M_Warehouse_ID = " + warehouseId);
 
-		//  Check Login info and set environment
-		wsc.loginInfo = checkLogin (wsc.ctx, AD_User_ID, AD_Role_ID, 
-			AD_Client_ID, AD_Org_ID, M_Warehouse_ID);
-		if (wsc.loginInfo == null)
+		//  Validate the requested combination and update the session
+		//  context when the combination is valid.
+		webSessionContext.loginInfo = checkLogin (webSessionContext.ctx, userId, requestedRoleId, 
+			requestedClientId, organizationId, warehouseId);
+		if (webSessionContext.loginInfo == null)
 		{
-			WebUtil.createErrorPage (request, response, this,  
-				Msg.getMsg(wsc.ctx, "RoleInconsistent"));
+			//  End the session when the requested combination is not valid.
+			//  Resolve the message before ending the session.
+			String errorMessage = Msg.getMsg(webSessionContext.ctx, "RoleInconsistent");
+			request.getSession().invalidate();
+			WebUtil.createErrorPage (request, response, this, errorMessage);
 			return;
 		}
+		roleId = requestedRoleId;
+		clientId = requestedClientId;
 
 		//  Set cookie for future defaults
 		Properties cProp = WebUtil.getCookieProprties (request);
-		cProp.setProperty(WLogin.P_ROLE, String.valueOf(AD_Role_ID));
-		cProp.setProperty(WLogin.P_CLIENT, String.valueOf(AD_Client_ID));
-		cProp.setProperty(WLogin.P_ORG, String.valueOf(AD_Org_ID));
-		if (M_Warehouse_ID == -1)
+		cProp.setProperty(WLogin.P_ROLE, String.valueOf(roleId));
+		cProp.setProperty(WLogin.P_CLIENT, String.valueOf(clientId));
+		cProp.setProperty(WLogin.P_ORG, String.valueOf(organizationId));
+		if (warehouseId == -1)
 			cProp.setProperty(WLogin.P_WAREHOUSE, "");
 		else
-			cProp.setProperty(WLogin.P_WAREHOUSE, String.valueOf(M_Warehouse_ID));
+			cProp.setProperty(WLogin.P_WAREHOUSE, String.valueOf(warehouseId));
 
 		//  Set Date
 		Timestamp ts = WebUtil.getParameterAsDate (request, WLogin.P_DATE);
 		if (ts == null)
 			ts = new Timestamp(System.currentTimeMillis());
-		Env.setContext(wsc.ctx, "#Date", ts);    //  JDBC format
+		Env.setContext(webSessionContext.ctx, "#Date", ts);    //  JDBC format
 
 
 	//	log.printProperties(System.getProperties(), "System");
@@ -286,7 +283,7 @@ public class WMenu extends HttpServlet
 		if (!cProp.getProperty(WLogin.P_STORE, "N").equals("Y"))
 			cProp.clear();
 
-		WebDoc doc = createPage (request, wsc, AD_Role_ID, AD_User_ID, AD_Client_ID, AD_Org_ID);
+		WebDoc doc = createPage (request, webSessionContext, roleId, userId, clientId, organizationId);
 		//Added by Rob Klein 4/29/07
 		doc.getBody()
 		.addElement(WebUtil.getClearFrame(WebEnv.TARGET_WINDOW));
@@ -298,54 +295,59 @@ public class WMenu extends HttpServlet
 	 *  Check Login information and set context.
 	 *  @return    true if login info are OK
 	 *  @param ctx context
-	 *  @param AD_User_ID user
-	 *  @param AD_Role_ID role
-	 *  @param AD_Client_ID client
-	 *  @param AD_Org_ID org
-	 *  @param M_Warehouse_ID warehouse
+	 *  @param userId user
+	 *  @param roleId role
+	 *  @param clientId client
+	 *  @param organizationId org
+	 *  @param warehouseId warehouse
 	 */
-	private String checkLogin (Properties ctx, int AD_User_ID, int AD_Role_ID, int AD_Client_ID, int AD_Org_ID, int M_Warehouse_ID)
+	private String checkLogin (Properties ctx, int userId, int roleId, int clientId, int organizationId, int warehouseId)
 	{
-		//  Get Login Info
-		String loginInfo = null;
-		//  Verify existence of User/Client/Org/Role and User's access to Client & Org
-		String sql = "SELECT u.Name || '@' || c.Name || '.' || o.Name || ' [' || INITCAP(USER) || ']' AS Text "
-			+ "FROM AD_User u, AD_Client c, AD_Org o, AD_User_Roles ur "
-			+ "WHERE u.AD_User_ID=?"    //  #1
-			+ " AND c.AD_Client_ID=?"   //  #2
-			+ " AND o.AD_Org_ID=?"      //  #3
-			+ " AND ur.AD_Role_ID=?"    //  #4
-			+ " AND ur.AD_User_ID=u.AD_User_ID"
-			+ " AND (o.AD_Client_ID = 0 OR o.AD_Client_ID=c.AD_Client_ID)"
-			+ " AND c.AD_Client_ID IN (SELECT AD_Client_ID FROM AD_Role_OrgAccess ca WHERE ca.AD_Role_ID=ur.AD_Role_ID)"
-			+ " AND o.AD_Org_ID IN (SELECT AD_Org_ID FROM AD_Role_OrgAccess ca WHERE ca.AD_Role_ID=ur.AD_Role_ID)";
+		if (!Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null))
+			return null;
+		AtomicReference<String> loginInfoRef = new AtomicReference<>();
 		try
 		{
-			PreparedStatement pstmt = DB.prepareStatement(sql, null);
-			pstmt.setInt(1, AD_User_ID);
-			pstmt.setInt(2, AD_Client_ID);
-			pstmt.setInt(3, AD_Org_ID);
-			pstmt.setInt(4, AD_Role_ID);
-			ResultSet rs = pstmt.executeQuery();
-			if (rs.next())
-				loginInfo = rs.getString(1);
-			rs.close();
-			pstmt.close();
+			Trx.run(transactionName ->
+			{
+				MUser user = new Query(ctx, "AD_User", "AD_User.AD_User_ID = ?", transactionName)
+					.setParameters(userId)
+					.setOnlyActiveRecords(true)
+					.first();
+				MClient client = new Query(ctx, "AD_Client", "AD_Client.AD_Client_ID = ?", transactionName)
+					.setParameters(clientId)
+					.setOnlyActiveRecords(true)
+					.first();
+				MOrg organization = new Query(ctx, "AD_Org", "AD_Org.AD_Org_ID = ?", transactionName)
+					.setParameters(organizationId)
+					.setOnlyActiveRecords(true)
+					.first();
+				if (user == null || client == null || organization == null)
+					return;
+				String databaseUser = DB.getSQLValueString(transactionName, "SELECT USER FROM DUAL");
+				loginInfoRef.set(user.getName() + "@" + client.getName() + "."
+					+ organization.getName() + " [" + Util.initCap(databaseUser) + "]");
+			});
 		}
-		catch (SQLException e)
+		catch (Exception e)
 		{
-			log.log(Level.SEVERE, sql, e);
+			log.log(Level.SEVERE, "checkLogin", e);
+			return null;
 		}
-
-		//  not verified
+		String loginInfo = loginInfoRef.get();
 		if (loginInfo == null)
 			return null;
 
+		//  Update the session context with the validated role and client.
+		//  loadPreferences below requires both values in the context.
+		Env.setContext(ctx, "#AD_Role_ID", roleId);
+		Env.setContext(ctx, "#AD_Client_ID", clientId);
+
 		//  Set Preferences
-		KeyNamePair org = new KeyNamePair(AD_Org_ID, String.valueOf(AD_Org_ID));
+		KeyNamePair org = new KeyNamePair(organizationId, String.valueOf(organizationId));
 		KeyNamePair wh = null;
-		if (M_Warehouse_ID > 0)
-			wh = new KeyNamePair(M_Warehouse_ID, String.valueOf(M_Warehouse_ID));
+		if (warehouseId > 0)
+			wh = new KeyNamePair(warehouseId, String.valueOf(warehouseId));
 		//
 		Timestamp date = null;
 		String printer = null;

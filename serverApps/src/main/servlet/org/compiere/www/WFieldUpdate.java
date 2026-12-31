@@ -235,41 +235,44 @@ public class WFieldUpdate extends HttpServlet
 			//  A[0]=new Option('text','value');    //  add new oprtion
 
 			KeyNamePair[] orgs = login.getOrgs (clients[0]);
-			for (int i = 0; i < orgs.length; i++)
+			if (orgs != null && orgs.length > 0)
 			{
-				KeyNamePair p = orgs[i];
-				script.append("B[").append(i).append("]=new Option('");
-				script.append(p.getName());     //  text
-				script.append("','");
-				script.append(p.getKey());      //  value
-				script.append("'); ");
-			}
-			script.append("\n");
-
-			//  Set Warehouse ----
-
-			if (orgs.length > 0)
-			{
-				//  var A=top.WWindow.document.formName.selectName.options;
-				script.append("var C=").append(form).append(WLogin.P_WAREHOUSE).append(".options; ");
-				//  A.length=0;                         //  resets options
-				script.append("C.length=0; ");
-				//  A[0]=new Option('text','value');    //  add new oprtion
-
-				KeyNamePair[] whs = login.getWarehouses (orgs[0]);
-				if (whs != null)
-				{	
-					for (int i = 0; i < whs.length; i++)
-					{
-						KeyNamePair p = whs[i];
-						script.append("C[").append(i).append("]=new Option('");
-						script.append(p.getName());     //  text
-						script.append("','");
-						script.append(p.getKey());      //  value
-						script.append("'); ");
-					}
+				for (int i = 0; i < orgs.length; i++)
+				{
+					KeyNamePair p = orgs[i];
+					script.append("B[").append(i).append("]=new Option('");
+					script.append(p.getName());     //  text
+					script.append("','");
+					script.append(p.getKey());      //  value
+					script.append("'); ");
 				}
-			}	//	we have a org
+				script.append("\n");
+
+				//  Set Warehouse ----
+
+				if (orgs.length > 0)
+				{
+					//  var A=top.WWindow.document.formName.selectName.options;
+					script.append("var C=").append(form).append(WLogin.P_WAREHOUSE).append(".options; ");
+					//  A.length=0;                         //  resets options
+					script.append("C.length=0; ");
+					//  A[0]=new Option('text','value');    //  add new oprtion
+
+					KeyNamePair[] whs = login.getWarehouses (orgs[0]);
+					if (whs != null)
+					{	
+						for (int i = 0; i < whs.length; i++)
+						{
+							KeyNamePair p = whs[i];
+							script.append("C[").append(i).append("]=new Option('");
+							script.append(p.getName());     //  text
+							script.append("','");
+							script.append(p.getKey());      //  value
+							script.append("'); ");
+						}
+					}
+				}	//	we have a org
+			}
 		}	//	we have a client
 
 		//  add script
@@ -311,36 +314,39 @@ public class WFieldUpdate extends HttpServlet
 		KeyNamePair client = new KeyNamePair(Integer.parseInt(fieldValue), fieldValue);
 		Login login = new Login(wsc.ctx);
 		KeyNamePair[] orgs = login.getOrgs (client);
-		for (int i = 0; i < orgs.length; i++)
+		if (orgs != null && orgs.length > 0)
 		{
-			KeyNamePair p = orgs[i];
-			script.append("B[").append(i).append("]=new Option('");
-			script.append(p.getName());     //  text
-			script.append("','");
-			script.append(p.getKey());      //  value
-			script.append("'); ");
-		}
-		script.append("\n");
-
-		//  Set Warehouse ----
-
-		//  var A=top.WWindow.document.formName.selectName.options;
-		script.append("var C=").append(form).append(WLogin.P_WAREHOUSE).append(".options; ");
-		//  A.length=0;                         //  resets options
-		script.append("C.length=0; ");
-		//  A[0]=new Option('text','value');    //  add new oprtion
-
-		KeyNamePair[] whs = login.getWarehouses (orgs[0]);
-		if (whs != null)
-		{
-			for (int i = 0; i < whs.length; i++)
+			for (int i = 0; i < orgs.length; i++)
 			{
-				KeyNamePair p = whs[i];
-				script.append("C[").append(i).append("]=new Option('");
+				KeyNamePair p = orgs[i];
+				script.append("B[").append(i).append("]=new Option('");
 				script.append(p.getName());     //  text
 				script.append("','");
 				script.append(p.getKey());      //  value
 				script.append("'); ");
+			}
+			script.append("\n");
+
+			//  Set Warehouse ----
+
+			//  var A=top.WWindow.document.formName.selectName.options;
+			script.append("var C=").append(form).append(WLogin.P_WAREHOUSE).append(".options; ");
+			//  A.length=0;                         //  resets options
+			script.append("C.length=0; ");
+			//  A[0]=new Option('text','value');    //  add new oprtion
+
+			KeyNamePair[] whs = login.getWarehouses (orgs[0]);
+			if (whs != null)
+			{
+				for (int i = 0; i < whs.length; i++)
+				{
+					KeyNamePair p = whs[i];
+					script.append("C[").append(i).append("]=new Option('");
+					script.append(p.getName());     //  text
+					script.append("','");
+					script.append(p.getKey());      //  value
+					script.append("'); ");
+				}
 			}
 		}
 

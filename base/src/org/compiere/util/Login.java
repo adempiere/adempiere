@@ -37,6 +37,7 @@ import io.vavr.control.Try;
 import org.adempiere.core.domains.models.I_AD_User;
 import org.adempiere.core.domains.models.I_AD_User_Roles;
 import org.adempiere.core.domains.models.I_M_Warehouse;
+import org.adempiere.exceptions.DBException;
 import org.compiere.Adempiere;
 import org.compiere.db.CConnection;
 import org.compiere.model.MAcctSchema;
@@ -580,6 +581,31 @@ public class Login
 		if (role == null)
 			throw new IllegalArgumentException("Role missing");
 
+		//  Return clients only for a role assigned to the current user.
+		//  The AJAX callers pass the role from the request, and the loop
+		//  below updates the session context with it.
+		int currentUserId = Env.getContextAsInt(m_ctx, "#AD_User_ID");
+		if (currentUserId > 0)
+		{
+			boolean roleAssigned;
+			try {
+				roleAssigned = new Query(m_ctx, "AD_User_Roles",
+						"AD_User_ID=? AND AD_Role_ID=? AND IsActive=?", null)
+						.setParameters(currentUserId, role.getKey(), true).first() != null;
+			} catch (DBException e) {
+				log.warning("Unable to verify role " + role.getKey()
+						+ " assignment for user " + currentUserId
+						+ ": " + e.getMessage());
+				return new KeyNamePair[0];
+			}
+			if (!roleAssigned)
+			{
+				log.warning("Role " + role.getKey() + " is not assigned to user "
+					+ currentUserId);
+				return new KeyNamePair[0];
+			}
+		}
+
 	//	s_log.fine("loadClients - Role: " + role.toStringX());
 
 		ArrayList<KeyNamePair> list = new ArrayList<KeyNamePair>();
@@ -626,9 +652,9 @@ public class Login
 						}
 					}
 
-					int AD_Client_ID =row._3;
+					int clientId =row._3;
 					String Name = row._4;
-					KeyNamePair keyNamePair = new KeyNamePair(AD_Client_ID, Name);
+					KeyNamePair keyNamePair = new KeyNamePair(clientId, Name);
 					list.add(keyNamePair);
 				});
 			}
@@ -644,12 +670,68 @@ public class Login
 	}   //  getClients
 
 	/**
+	 *  Validate that a user holds the requested role and that the role
+	 *  has access to the requested client and organization.
+	 *  @param ctx context
+	 *  @param userId user
+	 *  @param roleId role
+	 *  @param clientId client
+	 *  @param organizationId organization
+	 *  @param trxName transaction name, may be null
+	 *  @return true only when the combination matches an active user,
+	 *  an active role assignment, an active client and an active
+	 *  organization within the role's organization access; false
+	 *  otherwise, including on any error
+	 */
+	public static boolean isRoleClientOrgAccessValid (Properties ctx, int userId, int roleId, int clientId, int organizationId, String trxName)
+	{
+		AtomicReference<Boolean> resultRef = new AtomicReference<>();
+		try
+		{
+			Trx.run(trxName, transactionName ->
+			{
+				String whereClause = "AD_User.AD_User_ID = ?"
+					+ " AND EXISTS (SELECT 1 FROM AD_User_Roles userRoles" + " INNER JOIN AD_Role accessRole ON (accessRole.AD_Role_ID = userRoles.AD_Role_ID" + " AND accessRole.IsActive = 'Y')"
+					+ " WHERE userRoles.AD_User_ID = AD_User.AD_User_ID"
+					+ " AND userRoles.AD_Role_ID = ?"
+					+ " AND userRoles.IsActive = 'Y')"
+					+ " AND EXISTS (SELECT 1 FROM AD_Client client"
+					+ " WHERE client.AD_Client_ID = ?"
+					+ " AND client.IsActive = 'Y'"
+					+ " AND client.AD_Client_ID IN (SELECT AD_Client_ID FROM AD_Role_OrgAccess roleOrgAccess"
+					+ " WHERE roleOrgAccess.AD_Role_ID = ?"
+					+ " AND roleOrgAccess.IsActive = 'Y'))"
+					+ " AND EXISTS (SELECT 1 FROM AD_Org organization"
+					+ " WHERE organization.AD_Org_ID = ?"
+					+ " AND organization.IsActive = 'Y'"
+					+ " AND (organization.AD_Client_ID = 0 OR organization.AD_Client_ID = ?)"
+					+ " AND organization.AD_Org_ID IN (SELECT AD_Org_ID FROM AD_Role_OrgAccess roleOrgAccess"
+					+ " WHERE roleOrgAccess.AD_Role_ID = ?"
+					+ " AND roleOrgAccess.IsActive = 'Y'))";
+				boolean combinationIsValid = new Query(ctx, "AD_User", whereClause, transactionName)
+					.setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)
+					.setOnlyActiveRecords(true)
+					.match();
+				resultRef.set(combinationIsValid);
+			});
+		}
+		catch (Exception e)
+		{
+			log.log(Level.SEVERE, "isRoleClientOrgAccessValid", e);
+			return false;
+		}
+		Boolean result = resultRef.get();
+		return result != null && result.booleanValue();
+	}   //  isRoleClientOrgAccessValid
+
+	/**
 	 *  Load Organizations.
 	 *  <p>
 	 *  Sets Client info in context and loads its organization, the role has access to
 	 *  @param  client    client information
 	 *  @return list of valid Org KeyNodePairs or null if in error
 	 */
+
 	public KeyNamePair[] getOrgs (KeyNamePair client)
 	{
 		if (client == null)
@@ -714,10 +796,13 @@ public class Login
 		if (tryRole.isFailure())
 			return null;
 
-		//  Client Info
-		Env.setContext(m_ctx, "#AD_Client_ID", client.getKey());
-		Env.setContext(m_ctx, "#AD_Client_Name", client.getName());
-		Ini.setProperty(Ini.P_CLIENT, client.getName());
+		//  Client Info - only when the role has organizations in this client
+		if (!list.isEmpty())
+		{
+			Env.setContext(m_ctx, "#AD_Client_ID", client.getKey());
+			Env.setContext(m_ctx, "#AD_Client_Name", client.getName());
+			Ini.setProperty(Ini.P_CLIENT, client.getName());
+		}
 
 		retValue = new KeyNamePair[list.size()];
 		list.toArray(retValue);
