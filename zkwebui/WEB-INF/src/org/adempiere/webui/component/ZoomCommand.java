@@ -47,6 +47,9 @@ public class ZoomCommand extends Command {
 					Objects.toString(data), this });
 		
 		String columnName = data[0];
+		if (columnName == null || !columnName.matches("^[A-Za-z0-9_]+$"))
+			throw new UiException(MZk.ILLEGAL_REQUEST_WRONG_DATA, new Object[] {
+					Objects.toString(data), this });
 		String tableName = MQuery.getZoomTableName(columnName);
 		Object code = null; 
 		if (columnName.endsWith("_ID"))
