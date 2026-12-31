@@ -210,6 +210,17 @@ class ValidateWMenuRoleCheckOrder extends AnyFeatureSpec with GivenWhenThen {
       assertBefore(getClients, "return new KeyNamePair[0]",
         "Env.setContext(m_ctx, \"#AD_Role_ID\", role.getKey())", "Login.getClients")
     }
+
+    Scenario("a failed membership lookup fails closed instead of escaping getClients") {
+      Given("the Login.getClients source")
+      Then("the membership Query runs inside a try block")
+      assertBefore(getClients, "try {", "\"AD_User_Roles\"", "Login.getClients")
+      And("its catch handles DBException after the Query")
+      assertBefore(getClients, "\"AD_User_Roles\"", "catch (DBException e)", "Login.getClients")
+      And("the catch logs a warning and returns the empty fail-closed result")
+      assertBefore(getClients, "catch (DBException e)", "log.warning", "Login.getClients")
+      assertBefore(getClients, "catch (DBException e)", "return new KeyNamePair[0];", "Login.getClients")
+    }
   }
 
   Feature("checkLogin delegates combination validation to Login.isRoleClientOrgAccessValid") {

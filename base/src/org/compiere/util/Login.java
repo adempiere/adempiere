@@ -37,6 +37,7 @@ import io.vavr.control.Try;
 import org.adempiere.core.domains.models.I_AD_User;
 import org.adempiere.core.domains.models.I_AD_User_Roles;
 import org.adempiere.core.domains.models.I_M_Warehouse;
+import org.adempiere.exceptions.DBException;
 import org.compiere.Adempiere;
 import org.compiere.db.CConnection;
 import org.compiere.model.MAcctSchema;
@@ -584,13 +585,25 @@ public class Login
 		//  The AJAX callers pass the role from the request, and the loop
 		//  below updates the session context with it.
 		int currentUserId = Env.getContextAsInt(m_ctx, "#AD_User_ID");
-		if (currentUserId > 0 && new Query(m_ctx, "AD_User_Roles",
-				"AD_User_ID=? AND AD_Role_ID=? AND IsActive=?", null)
-				.setParameters(currentUserId, role.getKey(), true).first() == null)
+		if (currentUserId > 0)
 		{
-			log.warning("Role " + role.getKey() + " is not assigned to user "
-				+ currentUserId);
-			return new KeyNamePair[0];
+			boolean roleAssigned;
+			try {
+				roleAssigned = new Query(m_ctx, "AD_User_Roles",
+						"AD_User_ID=? AND AD_Role_ID=? AND IsActive=?", null)
+						.setParameters(currentUserId, role.getKey(), true).first() != null;
+			} catch (DBException e) {
+				log.warning("Unable to verify role " + role.getKey()
+						+ " assignment for user " + currentUserId
+						+ ": " + e.getMessage());
+				return new KeyNamePair[0];
+			}
+			if (!roleAssigned)
+			{
+				log.warning("Role " + role.getKey() + " is not assigned to user "
+					+ currentUserId);
+				return new KeyNamePair[0];
+			}
 		}
 
 	//	s_log.fine("loadClients - Role: " + role.toStringX());
