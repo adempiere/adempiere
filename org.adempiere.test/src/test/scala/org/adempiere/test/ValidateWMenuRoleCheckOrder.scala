@@ -114,6 +114,8 @@ class ValidateWMenuRoleCheckOrder extends AnyFeatureSpec with GivenWhenThen {
     "private String checkLogin", "}   //  checkLogin", "mobile WLogin")
   private val getClients: String = regionOf(login,
     "public KeyNamePair[] getClients", "}   //  getClients", "Login")
+  private val loginValidator: String = regionOf(login,
+    "public static boolean isRoleClientOrgAccessValid", "}   //  isRoleClientOrgAccessValid", "Login")
 
   Feature("WMenu validates the requested role/client before writing the session") {
 
@@ -149,10 +151,10 @@ class ValidateWMenuRoleCheckOrder extends AnyFeatureSpec with GivenWhenThen {
         "login.loadPreferences", "WMenu.checkLogin")
       assertBefore(wMenuCheckLogin, "if (loginInfo == null)",
         "Env.setContext(ctx, \"#AD_Client_ID\", clientId)", "WMenu.checkLogin")
-      And("the membership SQL is preserved")
-      assertContains(wMenuCheckLogin, "userRoles.AD_User_ID = AD_User.AD_User_ID", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "userRoles.IsActive = 'Y'", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "roleOrgAccess.IsActive = 'Y'", "WMenu.checkLogin")
+      And("the combination is validated through the shared validator before any context write")
+      assertBefore(wMenuCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)",
+        "Env.setContext(ctx, \"#AD_Role_ID\", roleId)", "WMenu.checkLogin")
+      assertAbsent(wMenuCheckLogin, "String whereClause", "WMenu.checkLogin")
     }
   }
 
@@ -190,10 +192,10 @@ class ValidateWMenuRoleCheckOrder extends AnyFeatureSpec with GivenWhenThen {
         "login.loadPreferences", "mobile WLogin.checkLogin")
       assertBefore(mobileCheckLogin, "if (loginInfo == null)",
         "Env.setContext(ctx, \"#AD_Client_ID\", clientId)", "mobile WLogin.checkLogin")
-      And("the membership SQL is preserved")
-      assertContains(mobileCheckLogin, "userRoles.AD_User_ID = AD_User.AD_User_ID", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "userRoles.IsActive = 'Y'", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "roleOrgAccess.IsActive = 'Y'", "mobile WLogin.checkLogin")
+      And("the combination is validated through the shared validator before any context write")
+      assertBefore(mobileCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)",
+        "Env.setContext(ctx, \"#AD_Role_ID\", roleId)", "mobile WLogin.checkLogin")
+      assertAbsent(mobileCheckLogin, "String whereClause", "mobile WLogin.checkLogin")
     }
   }
 
@@ -210,70 +212,79 @@ class ValidateWMenuRoleCheckOrder extends AnyFeatureSpec with GivenWhenThen {
     }
   }
 
-  Feature("checkLogin validates the combination with Query and EXISTS inside Trx.run") {
+  Feature("checkLogin delegates combination validation to Login.isRoleClientOrgAccessValid") {
 
-    Scenario("WMenu.checkLogin uses EXISTS predicates and builds the display from POs") {
+    Scenario("WMenu.checkLogin delegates before any context write and builds the display from POs") {
       Given("the WMenu.checkLogin source")
-      Then("the validation runs inside Trx.run and fails closed")
+      Then("it delegates to the shared validator with the requested combination")
+      assertContains(wMenuCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)", "WMenu.checkLogin")
+      assertBefore(wMenuCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)",
+        "return null;", "WMenu.checkLogin")
+      assertBefore(wMenuCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)",
+        "Env.setContext(ctx, \"#AD_Role_ID\", roleId)", "WMenu.checkLogin")
+      And("the inline membership clause is gone")
+      assertAbsent(wMenuCheckLogin, "String whereClause", "WMenu.checkLogin")
+      assertAbsent(wMenuCheckLogin, "EXISTS (SELECT 1 FROM AD_User_Roles userRoles", "WMenu.checkLogin")
+      assertAbsent(wMenuCheckLogin, ".setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)", "WMenu.checkLogin")
+      And("the display is still built from POs loaded on the same transaction")
       assertContains(wMenuCheckLogin, "Trx.run(transactionName ->", "WMenu.checkLogin")
       assertContains(wMenuCheckLogin, "catch (Exception e)", "WMenu.checkLogin")
-      And("the user, role, client and organization predicates are EXISTS checks")
-      assertContains(wMenuCheckLogin, "EXISTS (SELECT 1 FROM AD_User_Roles userRoles", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "INNER JOIN AD_Role accessRole ON (accessRole.AD_Role_ID = userRoles.AD_Role_ID", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "accessRole.IsActive = 'Y'", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "userRoles.AD_User_ID = AD_User.AD_User_ID", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "userRoles.IsActive = 'Y'", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "roleOrgAccess.IsActive = 'Y'", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "EXISTS (SELECT 1 FROM AD_Client client", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "EXISTS (SELECT 1 FROM AD_Org organization", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "(organization.AD_Client_ID = 0 OR organization.AD_Client_ID = ?)", "WMenu.checkLogin")
-      assertContains(wMenuCheckLogin, "AD_Role_OrgAccess", "WMenu.checkLogin")
-      And("the parameters are bound in user, role, client, role, organization, client, role order")
-      assertContains(wMenuCheckLogin, ".setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)", "WMenu.checkLogin")
-      And("only active records are validated")
-      assertContains(wMenuCheckLogin, ".setOnlyActiveRecords(true)", "WMenu.checkLogin")
-      And("the display is built from POs loaded on the same transaction")
       assertContains(wMenuCheckLogin, "DB.getSQLValueString(transactionName, \"SELECT USER FROM DUAL\")", "WMenu.checkLogin")
       assertContains(wMenuCheckLogin, "Util.initCap(databaseUser)", "WMenu.checkLogin")
       assertContains(wMenuCheckLogin, ".first();", "WMenu.checkLogin")
       And("the raw join query is gone")
       assertAbsent(wMenuCheckLogin, "DB.prepareStatement", "WMenu.checkLogin")
       assertAbsent(wMenuCheckLogin, "FROM AD_User u, AD_Client c", "WMenu.checkLogin")
-      And("the session context is updated only after a valid combination")
-      assertBefore(wMenuCheckLogin, "if (loginInfo == null)",
-        "Env.setContext(ctx, \"#AD_Role_ID\", roleId)", "WMenu.checkLogin")
     }
 
-    Scenario("mobile WLogin.checkLogin uses EXISTS predicates and builds the display from POs") {
+    Scenario("mobile WLogin.checkLogin delegates before any context write and builds the display from POs") {
       Given("the mobile WLogin.checkLogin source")
-      Then("the validation runs inside Trx.run and fails closed")
+      Then("it delegates to the shared validator with the requested combination")
+      assertContains(mobileCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)", "mobile WLogin.checkLogin")
+      assertBefore(mobileCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)",
+        "return null;", "mobile WLogin.checkLogin")
+      assertBefore(mobileCheckLogin, "Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null)",
+        "Env.setContext(ctx, \"#AD_Role_ID\", roleId)", "mobile WLogin.checkLogin")
+      And("the inline membership clause is gone")
+      assertAbsent(mobileCheckLogin, "String whereClause", "mobile WLogin.checkLogin")
+      assertAbsent(mobileCheckLogin, "EXISTS (SELECT 1 FROM AD_User_Roles userRoles", "mobile WLogin.checkLogin")
+      assertAbsent(mobileCheckLogin, ".setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)", "mobile WLogin.checkLogin")
+      And("the display is still built from POs loaded on the same transaction")
       assertContains(mobileCheckLogin, "Trx.run(transactionName ->", "mobile WLogin.checkLogin")
       assertContains(mobileCheckLogin, "catch (Exception e)", "mobile WLogin.checkLogin")
-      And("the user, role, client and organization predicates are EXISTS checks")
-      assertContains(mobileCheckLogin, "EXISTS (SELECT 1 FROM AD_User_Roles userRoles", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "INNER JOIN AD_Role accessRole ON (accessRole.AD_Role_ID = userRoles.AD_Role_ID", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "accessRole.IsActive = 'Y'", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "userRoles.AD_User_ID = AD_User.AD_User_ID", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "userRoles.IsActive = 'Y'", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "roleOrgAccess.IsActive = 'Y'", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "EXISTS (SELECT 1 FROM AD_Client client", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "EXISTS (SELECT 1 FROM AD_Org organization", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "(organization.AD_Client_ID = 0 OR organization.AD_Client_ID = ?)", "mobile WLogin.checkLogin")
-      assertContains(mobileCheckLogin, "AD_Role_OrgAccess", "mobile WLogin.checkLogin")
-      And("the parameters are bound in user, role, client, role, organization, client, role order")
-      assertContains(mobileCheckLogin, ".setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)", "mobile WLogin.checkLogin")
-      And("only active records are validated")
-      assertContains(mobileCheckLogin, ".setOnlyActiveRecords(true)", "mobile WLogin.checkLogin")
-      And("the display is built from POs loaded on the same transaction")
       assertContains(mobileCheckLogin, "DB.getSQLValueString(transactionName, \"SELECT USER FROM DUAL\")", "mobile WLogin.checkLogin")
       assertContains(mobileCheckLogin, "Util.initCap(databaseUser)", "mobile WLogin.checkLogin")
       assertContains(mobileCheckLogin, ".first();", "mobile WLogin.checkLogin")
       And("the raw join query is gone")
       assertAbsent(mobileCheckLogin, "DB.prepareStatement", "mobile WLogin.checkLogin")
       assertAbsent(mobileCheckLogin, "FROM AD_User u, AD_Client c", "mobile WLogin.checkLogin")
-      And("the session context is updated only after a valid combination")
-      assertBefore(mobileCheckLogin, "if (loginInfo == null)",
-        "Env.setContext(ctx, \"#AD_Role_ID\", roleId)", "mobile WLogin.checkLogin")
+    }
+
+    Scenario("Login.isRoleClientOrgAccessValid contains the EXISTS predicates and fails closed") {
+      Given("the Login.isRoleClientOrgAccessValid source")
+      Then("the validation runs inside Trx.run with the AtomicReference pattern and fails closed")
+      assertContains(loginValidator, "Trx.run(trxName, transactionName ->", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "AtomicReference<Boolean>", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "catch (Exception e)", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "return false;", "Login.isRoleClientOrgAccessValid")
+      And("the user, role, client and organization predicates are EXISTS checks")
+      assertContains(loginValidator, "EXISTS (SELECT 1 FROM AD_User_Roles userRoles", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "userRoles.AD_User_ID = AD_User.AD_User_ID", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "userRoles.IsActive = 'Y'", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "roleOrgAccess.IsActive = 'Y'", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "EXISTS (SELECT 1 FROM AD_Client client", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "client.IsActive = 'Y'", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "EXISTS (SELECT 1 FROM AD_Org organization", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "organization.IsActive = 'Y'", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "(organization.AD_Client_ID = 0 OR organization.AD_Client_ID = ?)", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "AD_Role_OrgAccess", "Login.isRoleClientOrgAccessValid")
+      And("the parameters are bound in user, role, client, role, organization, client, role order")
+      assertContains(loginValidator, ".setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)", "Login.isRoleClientOrgAccessValid")
+      And("only active records are validated")
+      assertContains(loginValidator, ".setOnlyActiveRecords(true)", "Login.isRoleClientOrgAccessValid")
+      And("the userRoles EXISTS joins only an active role")
+      assertContains(loginValidator, "INNER JOIN AD_Role accessRole ON (accessRole.AD_Role_ID = userRoles.AD_Role_ID", "Login.isRoleClientOrgAccessValid")
+      assertContains(loginValidator, "accessRole.IsActive = 'Y'", "Login.isRoleClientOrgAccessValid")
     }
 
   }

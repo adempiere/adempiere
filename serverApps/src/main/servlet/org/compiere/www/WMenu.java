@@ -303,35 +303,13 @@ public class WMenu extends HttpServlet
 	 */
 	private String checkLogin (Properties ctx, int userId, int roleId, int clientId, int organizationId, int warehouseId)
 	{
+		if (!Login.isRoleClientOrgAccessValid(ctx, userId, roleId, clientId, organizationId, null))
+			return null;
 		AtomicReference<String> loginInfoRef = new AtomicReference<>();
 		try
 		{
 			Trx.run(transactionName ->
 			{
-				String whereClause = "AD_User.AD_User_ID = ?"
-					+ " AND EXISTS (SELECT 1 FROM AD_User_Roles userRoles"
-					+ " INNER JOIN AD_Role accessRole ON (accessRole.AD_Role_ID = userRoles.AD_Role_ID"
-					+ " AND accessRole.IsActive = 'Y')"
-					+ " WHERE userRoles.AD_User_ID = AD_User.AD_User_ID"
-					+ " AND userRoles.AD_Role_ID = ?"
-					+ " AND userRoles.IsActive = 'Y')"
-					+ " AND EXISTS (SELECT 1 FROM AD_Client client"
-					+ " WHERE client.AD_Client_ID = ?"
-					+ " AND client.AD_Client_ID IN (SELECT AD_Client_ID FROM AD_Role_OrgAccess roleOrgAccess"
-					+ " WHERE roleOrgAccess.AD_Role_ID = ?"
-					+ " AND roleOrgAccess.IsActive = 'Y'))"
-					+ " AND EXISTS (SELECT 1 FROM AD_Org organization"
-					+ " WHERE organization.AD_Org_ID = ?"
-					+ " AND (organization.AD_Client_ID = 0 OR organization.AD_Client_ID = ?)"
-					+ " AND organization.AD_Org_ID IN (SELECT AD_Org_ID FROM AD_Role_OrgAccess roleOrgAccess"
-					+ " WHERE roleOrgAccess.AD_Role_ID = ?"
-					+ " AND roleOrgAccess.IsActive = 'Y'))";
-				boolean combinationIsValid = new Query(ctx, "AD_User", whereClause, transactionName)
-					.setParameters(userId, roleId, clientId, roleId, organizationId, clientId, roleId)
-					.setOnlyActiveRecords(true)
-					.match();
-				if (!combinationIsValid)
-					return;
 				MUser user = new Query(ctx, "AD_User", "AD_User.AD_User_ID = ?", transactionName)
 					.setParameters(userId)
 					.setOnlyActiveRecords(true)
