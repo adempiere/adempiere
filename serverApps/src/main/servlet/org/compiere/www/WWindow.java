@@ -321,7 +321,8 @@ public class WWindow extends HttpServlet
 				WebUtil.createLoginPage(request, response, this, ws.ctx, "Exit");
 				return;
 			}
-			executeCommand(request, p_cmd, wsc, ws);
+			if (!executeCommand(request, response, p_cmd, wsc, ws))
+				return;
 		}
 
 		/**************************************************
@@ -346,12 +347,13 @@ public class WWindow extends HttpServlet
 	 *  Execute Command.
 	 *
 	 *  @param request request
+	 *  @param response response
 	 *  @param p_cmd command
 	 *  @param wsc session context
 	 *  @param ws window status
 	 */
-	private void executeCommand (HttpServletRequest request, 
-		String p_cmd, WebSessionCtx wsc, WWindowStatus ws)
+	private boolean executeCommand (HttpServletRequest request, HttpServletResponse response,
+		String p_cmd, WebSessionCtx wsc, WWindowStatus ws) throws IOException
 	{
 		//  Get Parameter: Command and Tab changes
 		String p_tab = WebUtil.getParameter (request, P_Tab);
@@ -585,28 +587,55 @@ public class WWindow extends HttpServlet
 		
 		else if (p_cmd.equals("FindAdv"))
 		{
-			String strSQL=WebUtil.getParameter(request, "txtSQL");
-			if (strSQL!=null) {
-				MQuery query=new MQuery();
-				if (strSQL.equals("FIND")) {
-					String value=WebUtil.getParameter(request, "txtValue");
-					String docno=WebUtil.getParameter(request, "txtDocumentNo");
-					String name=WebUtil.getParameter(request, "txtName");
-					String desc=WebUtil.getParameter(request, "txtDescription");
-					
-					if (value!=null && value.length()!=0) query.addRestriction("Value", MQuery.LIKE, value);
-					if (docno!=null && docno.length()!=0) query.addRestriction("DocumentNo", MQuery.LIKE, docno);
-					if (name!=null && name.length()!=0) query.addRestriction("Name", MQuery.LIKE, name);
-					if (desc!=null && desc.length()!=0) query.addRestriction("Description", MQuery.LIKE, desc);
-				} else {
-					query.addRestriction(strSQL);
+			// Never add request text as a raw restriction: FIND applies the four text fields
+			// as typed restrictions and any other txtSQL value is ignored; structured
+			// findField<N> clauses are validated against the displayed fields of the tab.
+			if (WebUtil.getParameter(request, "txtSQL") != null || WebUtil.getParameter(request, "findField0") != null)
+			{
+				String txtSQL = WebUtil.getParameter(request, "txtSQL");
+				MQuery query = new MQuery();
+				boolean valid = true;
+				try
+				{
+					MQuery.applyFindAdvRequest(query, name -> WebUtil.getParameter(request, name),
+						findAdvAllowedColumns(ws.curTab), false);
+				}
+				catch (IllegalArgumentException e)
+				{
+					valid = false;
+				}
+				if (!valid || ((!"FIND".equals(txtSQL) || WebUtil.getParameter(request, "findField0") != null) && !query.isActive()))
+				{
+					response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Invalid FindAdv request");
+					return false;
 				}
 				ws.curTab.setQuery(query);
 				ws.curTab.query(false);
 				ws.curTab.navigate(0);
 			}
 		}
+		return true;
 	}   //  executeCommand
+
+	/**
+	 *  The columns a FindAdv clause may name: the `getColumnSQL(false)` of every
+	 *  displayed field of the tab.
+	 *  @param tab current tab
+	 *  @return allowed column SQL values
+	 */
+	private static java.util.Set<String> findAdvAllowedColumns(GridTab tab)
+	{
+		java.util.Set<String> allowed = new java.util.HashSet<String>();
+		if (tab == null)
+			return allowed;
+		for (int i = 0; i < tab.getFieldCount(); i++)
+		{
+			GridField field = tab.getField(i);
+			if (field.isDisplayed())
+				allowed.add(field.getColumnSQL(false));
+		}
+		return allowed;
+	}
 
 	/**
 	 *  Execute Save

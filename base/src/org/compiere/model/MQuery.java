@@ -17,12 +17,18 @@
 package org.compiere.model;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
+import java.util.function.Function;
 import java.util.logging.Level;
 
 import org.compiere.util.CLogger;
@@ -658,6 +664,143 @@ public class MQuery implements Serializable
 	 * 	New Record Query
 	 *	@return true if new record query
 	 */
+	/**
+	 *  Map an operator as submitted by the FindAdv form to the {@link MQuery} constant.
+	 *  The form submits the display words (`LIKE`, `NOT LIKE`, `BETWEEN`) and the symbols
+	 *  (`=`, `!=`, `>`, `>=`, `<`, `<=`); the constants with surrounding blanks trim to the same.
+	 *  @param submitted operator text from the request, may be null
+	 *  @return the {@link MQuery} operator constant, or null when the operator is not in the fixed list
+	 */
+	public static String findAdvOperator (String submitted)
+	{
+		if (submitted == null)
+			return null;
+		String operator = submitted.trim();
+		if (operator.equalsIgnoreCase(LIKE.trim()))
+			return LIKE;
+		if (operator.equalsIgnoreCase(NOT_LIKE.trim()))
+			return NOT_LIKE;
+		if (operator.equals(EQUAL))
+			return EQUAL;
+		if (operator.equals(NOT_EQUAL))
+			return NOT_EQUAL;
+		if (operator.equals(GREATER))
+			return GREATER;
+		if (operator.equals(GREATER_EQUAL))
+			return GREATER_EQUAL;
+		if (operator.equals(LESS))
+			return LESS;
+		if (operator.equals(LESS_EQUAL))
+			return LESS_EQUAL;
+		if (operator.equalsIgnoreCase(BETWEEN.trim()))
+			return BETWEEN;
+		return null;
+	}   //  findAdvOperator
+
+	/**
+	 *  Apply the simple `FIND` search of the Find dialog: the four text fields, as typed
+	 *  restrictions through {@link #addRestriction(String, String, Object)}.
+	 *  @param query query to add the restrictions to
+	 *  @param parameter request parameter lookup by name, null for a missing parameter
+	 *  @param allowedColumns the `getColumnSQL(false)` of every displayed field of the current tab
+	 *  @param upperCaseSimpleFind true for the mobile form, which compares `UPPER(column)`
+	 *      against the uppercased value wrapped in `%`; false for the HTML form, which
+	 *      compares the plain column against the value as entered
+	 *  @throws IllegalArgumentException if a nonempty value names a field that is not displayed
+	 */
+	public static void applySimpleFind (MQuery query, Function<String, String> parameter,
+		Collection<String> allowedColumns, boolean upperCaseSimpleFind)
+	{
+		String[][] fields = {
+			{"txtValue", "Value"},
+			{"txtDocumentNo", "DocumentNo"},
+			{"txtName", "Name"},
+			{"txtDescription", "Description"}};
+		for (int i = 0; i < fields.length; i++)
+		{
+			String value = parameter.apply(fields[i][0]);
+			if (value == null || value.length() == 0)
+				continue;
+			// Check the base column name, also for the mobile UPPER(column) form.
+			if (allowedColumns == null || !allowedColumns.contains(fields[i][1]))
+				throw new IllegalArgumentException("Simple FIND field " + fields[i][0] + " rejected: field is not a displayed field of the tab");
+			if (upperCaseSimpleFind)
+				query.addRestriction("UPPER(" + fields[i][1] + ")", LIKE, "%" + value.toUpperCase() + "%");
+			else
+				query.addRestriction(fields[i][1], LIKE, value);
+		}
+	}   //  applySimpleFind
+
+	/**
+	 *  Apply structured FindAdv clauses (`findField<N>`, `findOperator<N>`, `findValue<N>`,
+	 *  `findToValue<N>`, `findLogic<N>`) as typed restrictions. Clauses are read sequentially
+	 *  from index 0 and parsing stops at the first missing `findField<N>`. An explicit clause
+	 *  is rejected with `IllegalArgumentException` when its field is not exactly one of the
+	 *  displayed fields of the current tab, when its operator is not in the fixed list, or
+	 *  when its value (and, for BETWEEN, its to-value) is missing. Rejecting the whole request
+	 *  prevents valid preceding clauses from executing as a partial filter. `findLogic<N>` is
+	 *  ignored: every clause is joined with `AND` (the first clause carries no join), so an
+	 *  attacker-selected `OR` cannot detach role/tenant predicates. Values go through the typed
+	 *  overloads, so they are bound in the bound path and never concatenated into SQL text.
+	 *  @param query query to add the restrictions to
+	 *  @param parameter request parameter lookup by name, null for a missing parameter
+	 *  @param allowedColumns the `getColumnSQL(false)` of every displayed field of the current tab
+	 *  @throws IllegalArgumentException if an explicit structured clause is invalid
+	 */
+	public static void applyStructuredFindClauses (MQuery query, Function<String, String> parameter,
+		Collection<String> allowedColumns)
+	{
+		for (int index = 0; ; index++)
+		{
+			String field = parameter.apply("findField" + index);
+			if (field == null)
+				return;
+			if (field.trim().length() == 0 || allowedColumns == null || !allowedColumns.contains(field))
+				throw new IllegalArgumentException("FindAdv clause " + index + " rejected: field is not a displayed field of the tab");
+			String operator = findAdvOperator(parameter.apply("findOperator" + index));
+			if (operator == null)
+				throw new IllegalArgumentException("FindAdv clause " + index + " rejected: operator is not in the fixed list");
+			String value = parameter.apply("findValue" + index);
+			if (value == null)
+				throw new IllegalArgumentException("FindAdv clause " + index + " rejected: missing value");
+			boolean andCondition = true;
+			if (BETWEEN.equals(operator))
+			{
+				String valueTo = parameter.apply("findToValue" + index);
+				if (valueTo == null || valueTo.length() == 0)
+					throw new IllegalArgumentException("FindAdv clause " + index + " rejected: BETWEEN without a to-value");
+				query.addRangeRestriction(field, value, valueTo, null, null, null, andCondition, 0);
+			}
+			else
+				query.addRestriction(field, operator, value, null, null, andCondition, 0);
+		}
+	}   //  applyStructuredFindClauses
+
+	/**
+	 *  Apply a Find or FindAdv request to a query, never as free SQL. When `txtSQL` is
+	 *  exactly `FIND` the simple search is applied; any other `txtSQL` value (including a
+	 *  hostile one) is ignored and only structured `findField<N>` clauses are applied.
+	 *  @param query query to add the restrictions to
+	 *  @param parameter request parameter lookup by name, null for a missing parameter
+	 *  @param allowedColumns the `getColumnSQL(false)` of every displayed field of the current tab
+	 *  @param upperCaseSimpleFind true for the mobile form, false for the HTML form
+	 *  @throws IllegalArgumentException if an explicit simple or structured clause is invalid
+	 */
+	public static void applyFindAdvRequest (MQuery query, Function<String, String> parameter,
+		Collection<String> allowedColumns, boolean upperCaseSimpleFind)
+	{
+		String txtSQL = parameter.apply("txtSQL");
+		if ("FIND".equals(txtSQL))
+		{
+			applySimpleFind(query, parameter, allowedColumns, upperCaseSimpleFind);
+		}
+		else
+		{
+			if (txtSQL != null && txtSQL.length() > 0)
+				s_log.warning("Ignoring a non-FIND txtSQL parameter; only structured FindAdv clauses are applied");
+			applyStructuredFindClauses(query, parameter, allowedColumns);
+		}
+	}   //  applyFindAdvRequest
 	public boolean isNewRecordQuery()
 	{
 		return m_newRecord;
@@ -718,6 +861,92 @@ public class MQuery implements Serializable
 		sb.append(')');
 		return sb.toString();
 	}	//	getWhereClause
+
+	/**
+	 * 	Where clause with <code>?</code> placeholders and the values to set in order.
+	 * 	Immutable.
+	 */
+	public static final class BoundWhereClause implements Serializable
+	{
+		private static final long serialVersionUID = 6213764011470926115L;
+		private final String sql;
+		private final List<Object> parameters;
+
+		BoundWhereClause (String sql, List<Object> parameters)
+		{
+			this.sql = sql;
+			this.parameters = Collections.unmodifiableList(new ArrayList<Object>(parameters));
+		}
+
+		/**
+		 * 	Get the where clause
+		 *	@return Where Clause with one <code>?</code> per parameter, "" if the query is not active
+		 */
+		public String getSql ()
+		{
+			return sql;
+		}	//	getSql
+
+		/**
+		 * 	Get the values of the placeholders, in order.
+		 *	Types accepted by {@link DB#setParameter(PreparedStatement, int, Object)}:
+		 *	String, Integer, BigDecimal, Timestamp, Boolean or null.
+		 *	@return unmodifiable list of parameters
+		 */
+		public List<Object> getParameters ()
+		{
+			return parameters;
+		}	//	getParameters
+
+		@Override
+		public String toString ()
+		{
+			return sql + " " + parameters;
+		}
+	}	//	BoundWhereClause
+
+	/**
+	 * 	Create the resulting Query WHERE Clause with <code>?</code> placeholders and its ordered values.
+	 * 	Same restrictions, nesting and table qualification as {@link #getWhereClause(boolean)}, but
+	 * 	structured restrictions (column, operator, value) are bound.
+	 * 	Direct where clauses (raw SQL text) pass through; if one of them contains a <code>?</code>
+	 * 	outside of a string literal, or a value cannot be bound, the literal where clause is returned
+	 * 	without parameters.
+	 * 	@param fullyQualified fully qualified Table.ColumnName
+	 * 	@return where clause and parameters; "" and no parameters if the query is not active
+	 */
+	public BoundWhereClause getBoundWhereClause (boolean fullyQualified)
+	{
+		if (! isActive())
+			return new BoundWhereClause("", Collections.<Object>emptyList());
+		//
+		String tableName = fullyQualified && m_TableName != null && m_TableName.length() > 0 ? m_TableName : null;
+		List<Object> parameters = new ArrayList<Object>();
+		StringBuilder sql = new StringBuilder();
+		int currentDepth = 0;
+		sql.append('(');
+		for (int i = 0; i < m_list.size(); i++)
+		{
+			Restriction restriction = m_list.get(i);
+			if (i != 0)
+				sql.append(restriction.andCondition ? " AND " : " OR ");
+			for ( ; currentDepth < restriction.joinDepth; currentDepth++ )
+				sql.append('(');
+			String restrictionSql = restriction.getBoundSQL(tableName, parameters);
+			if (restrictionSql == null)
+			{
+				s_log.fine("Restriction cannot be bound, literal where clause used: " + restriction);
+				return new BoundWhereClause(getWhereClause(fullyQualified), Collections.<Object>emptyList());
+			}
+			sql.append(restrictionSql);
+			for ( ; currentDepth > restriction.joinDepth; currentDepth-- )
+				sql.append(')');
+		}
+		for ( ; currentDepth > 0; currentDepth-- )
+			sql.append(')');
+		sql.append(')');
+		return new BoundWhereClause(sql.toString(), parameters);
+	}	//	getBoundWhereClause
 
 	/**
 	 * 	Get printable Query Info
@@ -1066,6 +1295,21 @@ class Restriction  implements Serializable
 	 *  @param infoName Display Name
 	 * 	@param infoDisplay Display of Code (Lookup)
 	 */
+	/**
+	 *  Remove one matched pair of surrounding single quotes. Quote-only and
+	 *  unbalanced values stay verbatim; they are data and are escaped or bound by
+	 *  the normal renderers. In particular, never strip twice or substring past
+	 *  the beginning of a one-character string.
+	 *  @param code string value
+	 *  @return safely cleaned value
+	 */
+	private static String cleanStringCode (String code)
+	{
+		if (code.length() > 2 && code.startsWith("'") && code.endsWith("'"))
+			return code.substring(1, code.length() - 1);
+		return code;
+	}
+
 	Restriction (String columnName, String operator,
 		Object code, String infoName, String infoDisplay, boolean andCondition, int depth)
 	{
@@ -1092,12 +1336,7 @@ class Restriction  implements Serializable
 			Code = code;
 		//	clean code
 		if (Code instanceof String)
-		{
-			if (Code.toString().startsWith("'"))
-				Code = Code.toString().substring(1);
-			if (Code.toString().endsWith("'"))
-				Code = Code.toString().substring(0, Code.toString().length()-2);
-		}
+			Code = cleanStringCode(Code.toString());
 		if (infoDisplay != null)
 			InfoDisplay = infoDisplay.trim();
 		else if (code != null)
@@ -1124,12 +1363,7 @@ class Restriction  implements Serializable
 		//	Code_to
 		Code_to = code_to;
 		if (Code_to instanceof String)
-		{
-			if (Code_to.toString().startsWith("'"))
-				Code_to = Code_to.toString().substring(1);
-			if (Code_to.toString().endsWith("'"))
-				Code_to = Code_to.toString().substring(0, Code_to.toString().length()-2);
-		}
+			Code_to = cleanStringCode(Code_to.toString());
 		//	InfoDisplay_to
 		if (infoDisplay_to != null)
 			InfoDisplay_to = infoDisplay_to.trim();
@@ -1191,6 +1425,27 @@ class Restriction  implements Serializable
 	protected boolean	orignalClause = false;
 
 	/**
+	 * 	Qualify a column name with the table name
+	 * 	@param columnName column name, may contain a function
+	 * 	@param tableName table name
+	 * 	@return qualified column name
+	 */
+	private static String qualify (String columnName, String tableName)
+	{
+		//	Assumes - REPLACE(INITCAP(variable),'s','X') or UPPER(variable)
+		int pos = columnName.lastIndexOf('(')+1;	//	including (
+		int end = columnName.indexOf(')');
+		// Column name is already qualified
+		if (columnName.contains(tableName + "."))
+			return columnName;
+		//	We have a Function in the ColumnName
+		if (pos != -1 && end != -1)
+			return columnName.substring(0, pos) + tableName + "." + columnName.substring(pos, end)
+				+ columnName.substring(end);
+		return tableName + "." + columnName;
+	}	//	qualify
+
+	/**
 	 * 	Return SQL construct for this restriction
 	 *  @param tableName optional table name
 	 * 	@return SQL WHERE construct
@@ -1203,19 +1458,7 @@ class Restriction  implements Serializable
 		StringBuffer sb = new StringBuffer();
 		if (tableName != null && tableName.length() > 0)
 		{
-			//	Assumes - REPLACE(INITCAP(variable),'s','X') or UPPER(variable)
-			int pos = ColumnName.lastIndexOf('(')+1;	//	including (
-			int end = ColumnName.indexOf(')');
-			// Column name is already qualified
-			if (ColumnName.contains(tableName + "."))
-				sb.append(ColumnName);
-			//	We have a Function in the ColumnName
-			else if (pos != -1 && end != -1)
-				sb.append(ColumnName.substring(0, pos))
-					.append(tableName).append(".").append(ColumnName.substring(pos, end))
-					.append(ColumnName.substring(end));
-			else
-				sb.append(tableName).append(".").append(ColumnName);
+			sb.append(qualify(ColumnName, tableName));
 		}
 		else
 			sb.append(ColumnName);
@@ -1258,6 +1501,112 @@ class Restriction  implements Serializable
 		}
 		return sb.toString();
 	}	//	getSQL
+
+	/** Marker of a value that cannot be bound */
+	private static final Object NOT_BINDABLE = new Object();
+
+	/**
+	 * 	Convert the value of a restriction to what the literal text compares, typed for DB.setParameter
+	 * 	@param value value of the restriction
+	 * 	@return String, Integer, BigDecimal, Timestamp, Boolean, null, or NOT_BINDABLE
+	 */
+	private static Object toBindValue (Object value)
+	{
+		if (value == null)
+			return null;
+		//	DB.TO_STRING writes NULL for an empty text
+		if (value instanceof String)
+			return ((String)value).length() == 0 ? null : value;
+		if (value instanceof Integer || value instanceof BigDecimal || value instanceof Boolean)
+			return value;
+		if (value instanceof Short || value instanceof Byte)
+			return Integer.valueOf(((Number)value).intValue());
+		if (value instanceof Long)
+			return BigDecimal.valueOf(((Long)value).longValue());
+		if (value instanceof BigInteger)
+			return new BigDecimal((BigInteger)value);
+		if (value instanceof Double || value instanceof Float)
+		{
+			double number = ((Number)value).doubleValue();
+			if (Double.isNaN(number) || Double.isInfinite(number))
+				return NOT_BINDABLE;
+			return value instanceof Float ? new BigDecimal(value.toString()) : BigDecimal.valueOf(number);
+		}
+		//	DB.TO_DATE writes the day only
+		if (value instanceof Timestamp)
+			return startOfDay((Timestamp)value);
+		return NOT_BINDABLE;
+	}	//	toBindValue
+
+	/**
+	 * 	Get the start of the day
+	 * 	@param time time
+	 * 	@return 00:00:00 of the day of the time
+	 */
+	private static Timestamp startOfDay (Timestamp time)
+	{
+		return Timestamp.valueOf(time.toLocalDateTime().toLocalDate().atStartOfDay());
+	}	//	startOfDay
+
+	/**
+	 * 	Is there a <code>?</code> outside of a string literal
+	 * 	@param sql SQL text
+	 * 	@return true if the text has a placeholder
+	 */
+	static boolean hasPlaceholder (String sql)
+	{
+		boolean isInsideLiteral = false;
+		for (int i = 0; i < sql.length(); i++)
+		{
+			char c = sql.charAt(i);
+			if (c == '\'')
+				isInsideLiteral = !isInsideLiteral;
+			else if (c == '?' && !isInsideLiteral)
+				return true;
+		}
+		return false;
+	}	//	hasPlaceholder
+
+	/**
+	 * 	Return SQL construct for this restriction with <code>?</code> placeholders
+	 * 	@param tableName optional table name
+	 * 	@param parameters list that receives the values of the placeholders, in order
+	 * 	@return SQL WHERE construct, or null if it cannot be bound (the parameters are then unusable)
+	 */
+	String getBoundSQL (String tableName, List<Object> parameters)
+	{
+		if (DirectWhereClause != null)
+			return hasPlaceholder(DirectWhereClause) ? null : DirectWhereClause;
+		//
+		boolean isQualified = tableName != null && tableName.length() > 0;
+		StringBuilder sb = new StringBuilder();
+		sb.append(isQualified ? qualify(ColumnName, tableName) : ColumnName);
+		//	NULL Operator
+		if ((Operator.equals("=") || Operator.equals("!="))
+			&& (Code == null
+				|| "NULL".equals (Code.toString().toUpperCase())))
+		{
+			sb.append(Operator.equals("=") ? " IS NULL " : " IS NOT NULL ");
+			return sb.toString();
+		}
+		sb.append(Operator);
+		if (Operator.equals(MQuery.NULL) || Operator.equals(MQuery.NOT_NULL))
+			return sb.toString();
+		Object value = toBindValue(Code);
+		if (value == NOT_BINDABLE)
+			return null;
+		parameters.add(value);
+		sb.append('?');
+		if (MQuery.BETWEEN.equals(Operator))
+		{
+			Object valueTo = toBindValue(Code_to);
+			if (valueTo == NOT_BINDABLE)
+				return null;
+			parameters.add(valueTo);
+			sb.append(" AND ?");
+		}
+		return sb.toString();
+	}	//	getBoundSQL
 
 	/**
 	 * 	Get String Representation
