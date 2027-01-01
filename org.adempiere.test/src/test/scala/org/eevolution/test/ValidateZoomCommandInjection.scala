@@ -8,6 +8,7 @@ import org.compiere.model.MQuery
 import org.mockito.Mockito
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.stubbing.Answer
+import org.scalatest.GivenWhenThen
 import org.scalatest.featurespec.AnyFeatureSpec
 import org.zkoss.lang.Objects
 import org.zkoss.zk.au.{AuRequest, Command}
@@ -16,7 +17,7 @@ import org.zkoss.zk.ui.{Component, Desktop, UiException}
 import org.zkoss.zk.ui.event.{Event, Events}
 
 /** Behavioral regression tests for GHSA-qj66-crv5-8hgx. No database is used. */
-class ValidateZoomCommandInjection extends AnyFeatureSpec {
+class ValidateZoomCommandInjection extends AnyFeatureSpec with GivenWhenThen {
 
   // Command registers itself globally. Keep one instance of each command per suite instance.
   private val commandPrefix = s"validate-zoom-command-injection-${System.identityHashCode(this)}"
@@ -35,28 +36,32 @@ class ValidateZoomCommandInjection extends AnyFeatureSpec {
   )
 
   /** Run a real command with a resolved mock component and capture posted events. */
-  private def run(command: Command, data: Array[String]): (ArrayBuffer[Event], Option[UiException], Component) = {
+  private def run(zoomOrDrillCommand: Command, requestData: Array[String]): (ArrayBuffer[Event], Option[UiException], Component) = {
     val desktop = Mockito.mock(classOf[Desktop])
     val component = Mockito.mock(classOf[Component])
     val uuid = "validate-zoom-command-injection-component"
     Mockito.when(desktop.getComponentByUuidIfAny(uuid)).thenReturn(component)
 
-    val request = new AuRequest(desktop, uuid, command, data)
+    val request = new AuRequest(desktop, uuid, zoomOrDrillCommand, requestData)
     request.activate()
 
     val posted = ArrayBuffer.empty[Event]
     val events = Mockito.mockStatic(classOf[Events], new Answer[AnyRef] {
       override def answer(invocation: InvocationOnMock): AnyRef = {
         val arguments = invocation.getArguments
-        if (arguments.length == 1 && arguments(0).isInstanceOf[Event])
-          posted += arguments(0).asInstanceOf[Event]
+        if (arguments.length == 1) {
+          arguments(0) match {
+            case event: Event => posted += event
+            case _ => ()
+          }
+        }
         null
       }
     })
 
     var failure: Option[UiException] = None
     try {
-      command.process(request, false)
+      zoomOrDrillCommand.process(request, false)
     } catch {
       case exception: UiException => failure = Some(exception)
     } finally {
@@ -65,66 +70,97 @@ class ValidateZoomCommandInjection extends AnyFeatureSpec {
     (posted, failure, component)
   }
 
-  private def assertRejected(command: Command, data: Array[String]): Unit = {
-    val (posted, failure, _) = run(command, data)
-    assert(failure.isDefined, s"${command.getId} accepted invalid data ${data.mkString("[", ", ", "]")}")
-    assert(posted.isEmpty, s"${command.getId} posted an event for invalid data")
+  private def assertRejected(zoomOrDrillCommand: Command, requestData: Array[String]): Unit = {
+    val (posted, failure, _) = run(zoomOrDrillCommand, requestData)
+    val exception = failure match {
+      case Some(exception: UiException) => exception
+      case unexpected =>
+        fail(s"${zoomOrDrillCommand.getId} accepted invalid data ${requestData.mkString("[", ", ", "]")}: $unexpected")
+    }
+    assert(posted.isEmpty, s"${zoomOrDrillCommand.getId} posted an event for invalid data")
 
-    val args = Array[Object](Objects.toString(data), command)
+    val args = Array[Object](Objects.toString(requestData), zoomOrDrillCommand)
     val expected = new UiException(MZk.ILLEGAL_REQUEST_WRONG_DATA, args)
-    assert(expected.getMessage != null && failure.get.getMessage == expected.getMessage,
-      s"${command.getId} did not preserve the illegal-request error")
+    assert(expected.getMessage != null && exception.getMessage == expected.getMessage,
+      s"${zoomOrDrillCommand.getId} did not preserve the illegal-request error")
   }
 
-  private def assertValid(command: Command, column: String, code: String, eventType: Class[_]): Unit = {
-    val (posted, failure, component) = run(command, Array(column, code))
-    assert(failure.isEmpty, s"${command.getId} rejected valid identifier $column: ${failure.map(_.getMessage).getOrElse("")}")
-    assert(posted.size == 1, s"${command.getId} posted ${posted.size} events for $column")
+  private def assertValid(zoomOrDrillCommand: Command, columnName: String, code: String, expectedEventType: Class[_]): Unit = {
+    val (posted, failure, component) = run(zoomOrDrillCommand, Array(columnName, code))
+    failure match {
+      case None => ()
+      case Some(exception: UiException) =>
+        fail(s"${zoomOrDrillCommand.getId} rejected valid identifier $columnName: ${exception.getMessage}")
+      case unexpected =>
+        fail(s"${zoomOrDrillCommand.getId} returned an unexpected failure for $columnName: $unexpected")
+    }
+    assert(posted.size == 1, s"${zoomOrDrillCommand.getId} posted ${posted.size} events for $columnName")
 
-    val event = posted.head
-    assert(eventType.isInstance(event), s"${command.getId} posted ${event.getClass.getName}, expected ${eventType.getName}")
-    assert(event.getTarget == component, s"${command.getId} posted an event for the wrong component")
+    val event = posted.head match {
+      case event if expectedEventType.isInstance(event) => event
+      case unexpected =>
+        val actualType = if (unexpected == null) "null" else unexpected.getClass.getName
+        fail(s"${zoomOrDrillCommand.getId} posted $actualType, expected ${expectedEventType.getName}")
+    }
+    assert(event.getTarget == component, s"${zoomOrDrillCommand.getId} posted an event for the wrong component")
 
-    val data = event.getData
-    assert(data.isInstanceOf[MQuery], s"${command.getId} event data is not an in-memory MQuery")
-    val query = data.asInstanceOf[MQuery]
-    assert(query.getTableName == MQuery.getZoomTableName(column),
-      s"${command.getId} query has table ${query.getTableName}, expected ${MQuery.getZoomTableName(column)}")
+    val query = event.getData match {
+      case query: MQuery => query
+      case unexpected =>
+        fail(s"${zoomOrDrillCommand.getId} event data is not an in-memory MQuery: $unexpected")
+    }
+    assert(query.getTableName == MQuery.getZoomTableName(columnName),
+      s"${zoomOrDrillCommand.getId} query has table ${query.getTableName}, expected ${MQuery.getZoomTableName(columnName)}")
     val where = query.getWhereClause(false)
-    assert(where.contains(column) && where.contains(code),
-      s"${command.getId} query does not contain the requested restriction: $where")
+    assert(where.contains(columnName) && where.contains(code),
+      s"${zoomOrDrillCommand.getId} query does not contain the requested restriction: $where")
   }
 
   Feature("Zoom and drill commands reject untrusted column identifiers") {
 
-    Scenario("ZoomCommand rejects malformed identifiers without posting an event") {
-      rejectedColumns.foreach { column =>
-        assertRejected(zoomCommand, Array(column, "123"))
+    Scenario("issue #4581: ZoomCommand rejects malformed identifiers without posting an event") {
+      Given("malformed column identifiers")
+      When("ZoomCommand processes the requests")
+      rejectedColumns.foreach { columnName =>
+        assertRejected(zoomCommand, Array(columnName, "123"))
       }
+      Then("each request is rejected without posting an event")
     }
 
-    Scenario("DrillCommand rejects malformed identifiers without posting an event") {
-      rejectedColumns.foreach { column =>
-        assertRejected(drillCommand, Array(column, "123"))
+    Scenario("issue #4581: DrillCommand rejects malformed identifiers without posting an event") {
+      Given("malformed column identifiers")
+      When("DrillCommand processes the requests")
+      rejectedColumns.foreach { columnName =>
+        assertRejected(drillCommand, Array(columnName, "123"))
       }
+      Then("each request is rejected without posting an event")
     }
 
-    Scenario("the existing wrong-data illegal request is preserved") {
+    Scenario("issue #4581: the existing wrong-data illegal request is preserved") {
+      Given("a missing code in the request data")
+      When("the commands process the requests")
       assertRejected(zoomCommand, Array("C_Order_ID"))
       assertRejected(drillCommand, Array("C_Order_ID"))
+      Then("the illegal-request error is preserved")
     }
   }
 
   Feature("Valid zoom and drill requests post in-memory queries") {
 
-    Scenario("ZoomCommand posts ZoomEvent queries for valid identifiers") {
+    Scenario("issue #4581: ZoomCommand posts ZoomEvent queries for valid identifiers") {
+      Given("valid column and code pairs")
+      When("ZoomCommand processes the requests")
       assertValid(zoomCommand, "C_Order_ID", "123", classOf[ZoomEvent])
       assertValid(zoomCommand, "Name", "Alice", classOf[ZoomEvent])
+      Then("each request posts an in-memory ZoomEvent query")
     }
 
-    Scenario("DrillCommand posts DrillEvent queries for valid identifiers") {
+    Scenario("issue #4581: DrillCommand posts DrillEvent queries for valid identifiers") {
+      Given("valid column and code pairs")
+      When("DrillCommand processes the requests")
       assertValid(drillCommand, "C_Order_ID", "123", classOf[DrillEvent])
       assertValid(drillCommand, "Name", "Alice", classOf[DrillEvent])
+      Then("each request posts an in-memory DrillEvent query")
     }
   }
 }

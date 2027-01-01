@@ -46,7 +46,7 @@
        processes (ProcessBuilder.execute).
        Override with -Dscala.app.classes=/path/to/runtime/bin:/path/to/Adempiere.jar -->
   <property name="scala.app.classes"
-            value="${basedir}/../base/build:${basedir}/../extend/build:${basedir}/../org.adempiere.asset/build:${basedir}/../org.eevolution.manufacturing/build:${basedir}/../org.eevolution.distribution/build:${basedir}/../org.eevolution.warehouse/build:${basedir}/../org.eevolution.freight/build:${basedir}/../org.adempiere.production/build:${basedir}/../client/build:${basedir}/../JasperReports/build:${basedir}/../lib/customization.jar:${basedir}/../lib/CCTools.jar:${basedir}/../lib/CSTools.jar"/>
+            value="${basedir}/../base/build:${basedir}/../extend/build:${basedir}/../org.adempiere.asset/build:${basedir}/../org.eevolution.manufacturing/build:${basedir}/../org.eevolution.distribution/build:${basedir}/../org.eevolution.warehouse/build:${basedir}/../org.eevolution.freight/build:${basedir}/../org.adempiere.production/build:${basedir}/../client/build:${basedir}/../JasperReports/build:${basedir}/../zkwebui/WEB-INF/classes:${basedir}/../lib/customization.jar:${basedir}/../lib/CCTools.jar:${basedir}/../lib/CSTools.jar"/>
 
   <!-- Adempiere runtime properties for the test JVM. The scala-test target
        copies the committed template to this gitignored working file (Ini.saveProperties
@@ -117,6 +117,18 @@
     <pathelement path="${scala.app.classes}"/>
     <fileset dir="${basedir}/../tools/lib" includes="*.jar" erroronmissingdir="false">
       <exclude name="glassfish.jar"/>
+    </fileset>
+    <fileset dir="${basedir}/../zkwebui/WEB-INF/lib" includes="*.jar" erroronmissingdir="false">
+      <exclude name="*-sources.jar"/>
+    </fileset>
+    <fileset dir="${basedir}/../tools/lib/junit" erroronmissingdir="false">
+      <include name="mockito-core-*.jar"/>
+      <include name="mockito-inline-*.jar"/>
+      <include name="byte-buddy-*.jar"/>
+      <include name="byte-buddy-agent-*.jar"/>
+      <include name="objenesis-*.jar"/>
+      <exclude name="*-sources.jar"/>
+      <exclude name="*-javadoc.jar"/>
     </fileset>
     <!-- Legacy support jars hold model validators registered in ad_modelvalidator
          that the ant module chain does not build; Login.batchLogin fails without
