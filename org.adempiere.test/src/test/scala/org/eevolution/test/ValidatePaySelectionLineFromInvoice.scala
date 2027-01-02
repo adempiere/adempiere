@@ -122,9 +122,12 @@ class ValidatePaySelectionLineFromInvoice
 
   /** First active partner matching extraWhere that owns an active bank account. */
   private def partnerWithBankAccount(extraWhere: String): MBPartner = {
-    val whereClause = "IsActive='Y' AND " + extraWhere +
-      " AND C_BPartner_ID IN (SELECT C_BPartner_ID FROM C_BP_BankAccount WHERE IsActive='Y')"
+    val clientId = Env.getAD_Client_ID(Context)
+    val whereClause = "IsActive='Y' AND AD_Client_ID=? AND " + extraWhere +
+      " AND C_BPartner_ID IN (SELECT C_BPartner_ID FROM C_BP_BankAccount " +
+      "WHERE IsActive='Y' AND AD_Client_ID=?)"
     val partner: MBPartner = new Query(Context, "C_BPartner", whereClause, trxName)
+      .setParameters(clientId, clientId)
       .setOrderBy("C_BPartner_ID")
       .first()
     partner
@@ -397,7 +400,7 @@ class ValidatePaySelectionLineFromInvoice
       //	account is the one the fixture just created and an uncommitted row is invisible to a
       //	query running outside it.
       val eligible = MBPBankAccount.getByPartner(Context, vendor.getC_BPartner_ID, null, trxName)
-        .asScala.filter(_.isDirectDeposit)
+        .asScala.filter(account => account.isDirectDeposit && !account.isPayrollAccount)
       assert(!eligible.isEmpty,
         "the vendor must own an account payable by direct deposit for this to be observable")
       assert(line.getC_BP_BankAccount_ID ==
