@@ -45,21 +45,21 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
 
   private val allowedColumns = java.util.Arrays.asList("Name", "Value", "DocumentNo", "Description")
 
-  private def parameterLookup(params: Map[String, String]): Function[String, String] =
+  private def parameterLookup(requestParameters: Map[String, String]): Function[String, String] =
     new Function[String, String] {
-      override def apply(name: String): String = params.getOrElse(name, null)
+      override def apply(name: String): String = requestParameters.getOrElse(name, null)
     }
 
-  private def applyRequest(params: Map[String, String], upperCaseSimpleFind: Boolean = false): MQuery = {
+  private def applyRequest(requestParameters: Map[String, String], upperCaseSimpleFind: Boolean = false): MQuery = {
     val query = new MQuery("C_BPartner")
-    MQuery.applyFindAdvRequest(query, parameterLookup(params), allowedColumns, upperCaseSimpleFind)
+    MQuery.applyFindAdvRequest(query, parameterLookup(requestParameters), allowedColumns, upperCaseSimpleFind)
     query
   }
 
-  private def applyRequestWithColumns(params: Map[String, String], columns: java.util.Collection[String],
+  private def applyRequestWithColumns(requestParameters: Map[String, String], columns: java.util.Collection[String],
                                       upperCaseSimpleFind: Boolean = false): MQuery = {
     val query = new MQuery("C_BPartner")
-    MQuery.applyFindAdvRequest(query, parameterLookup(params), columns, upperCaseSimpleFind)
+    MQuery.applyFindAdvRequest(query, parameterLookup(requestParameters), columns, upperCaseSimpleFind)
     query
   }
 
@@ -319,10 +319,10 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
   }
 
   /** Model the servlet boundary: only a valid, active query may be executed. */
-  private def requestQuery(params: Map[String, String]): Option[MQuery] = {
+  private def requestQuery(requestParameters: Map[String, String]): Option[MQuery] = {
     val query = new MQuery("C_BPartner")
     try {
-      MQuery.applyFindAdvRequest(query, parameterLookup(params), allowedColumns, false)
+      MQuery.applyFindAdvRequest(query, parameterLookup(requestParameters), allowedColumns, false)
       if (query.isActive) Some(query) else None
     } catch {
       case _: IllegalArgumentException => None
@@ -818,12 +818,13 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
   private val anchor = "base/src/org/compiere/model/MQuery.java"
 
   private def repoRoot: java.nio.file.Path = {
-    var dir = Paths.get("").toAbsolutePath()
-    while (dir != null) {
-      if (Files.exists(dir.resolve(anchor))) return dir
-      dir = dir.getParent
-    }
-    fail(s"repository root containing $anchor was not found")
+    def findRepositoryRoot(currentDirectory: java.nio.file.Path): Option[java.nio.file.Path] =
+      if (currentDirectory == null) None
+      else if (Files.exists(currentDirectory.resolve(anchor))) Some(currentDirectory)
+      else findRepositoryRoot(currentDirectory.getParent)
+
+    findRepositoryRoot(Paths.get("").toAbsolutePath())
+      .getOrElse(fail(s"repository root containing $anchor was not found"))
   }
 
   private def read(source: String): String =

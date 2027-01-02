@@ -662,10 +662,6 @@ public class MQuery implements Serializable
 	}	//	addRestriction
 
 	/**
-	 * 	New Record Query
-	 *	@return true if new record query
-	 */
-	/**
 	 *  Map an operator as submitted by the FindAdv form to the {@link MQuery} constant.
 	 *  The form submits the display words (`LIKE`, `NOT LIKE`, `BETWEEN`) and the symbols
 	 *  (`=`, `!=`, `>`, `>=`, `<`, `<=`); the constants with surrounding blanks trim to the same.
@@ -717,18 +713,18 @@ public class MQuery implements Serializable
 			{"txtDocumentNo", "DocumentNo"},
 			{"txtName", "Name"},
 			{"txtDescription", "Description"}};
-		for (int i = 0; i < fields.length; i++)
+		for (int fieldIndex = 0; fieldIndex < fields.length; fieldIndex++)
 		{
-			String value = parameter.apply(fields[i][0]);
+			String value = parameter.apply(fields[fieldIndex][0]);
 			if (value == null || value.length() == 0)
 				continue;
 			// Check the base column name, also for the mobile UPPER(column) form.
-			if (allowedColumns == null || !allowedColumns.contains(fields[i][1]))
-				throw new IllegalArgumentException("Simple FIND field " + fields[i][0] + " rejected: field is not a displayed field of the tab");
+			if (allowedColumns == null || !allowedColumns.contains(fields[fieldIndex][1]))
+				throw new IllegalArgumentException("Simple FIND field " + fields[fieldIndex][0] + " rejected: field is not a displayed field of the tab");
 			if (upperCaseSimpleFind)
-				query.addRestriction("UPPER(" + fields[i][1] + ")", LIKE, "%" + value.toUpperCase() + "%");
+				query.addRestriction("UPPER(" + fields[fieldIndex][1] + ")", LIKE, "%" + value.toUpperCase() + "%");
 			else
-				query.addRestriction(fields[i][1], LIKE, value);
+				query.addRestriction(fields[fieldIndex][1], LIKE, value);
 		}
 	}   //  applySimpleFind
 
@@ -805,6 +801,10 @@ public class MQuery implements Serializable
 		for (int i = firstNewRestriction; i < query.m_list.size(); i++)
 			((Restriction)query.m_list.get(i)).findAdvCreated = true;
 	}   //  applyFindAdvRequest
+	/**
+	 * 	New Record Query
+	 *	@return true if new record query
+	 */
 	public boolean isNewRecordQuery()
 	{
 		return m_newRecord;
@@ -942,10 +942,10 @@ public class MQuery implements Serializable
 		StringBuilder sql = new StringBuilder();
 		int currentDepth = 0;
 		sql.append('(');
-		for (int i = 0; i < m_list.size(); i++)
+		for (int restrictionIndex = 0; restrictionIndex < m_list.size(); restrictionIndex++)
 		{
-			Restriction restriction = m_list.get(i);
-			if (i != 0)
+			Restriction restriction = m_list.get(restrictionIndex);
+			if (restrictionIndex != 0)
 				sql.append(restriction.andCondition ? " AND " : " OR ");
 			for ( ; currentDepth < restriction.joinDepth; currentDepth++ )
 				sql.append('(');
@@ -1476,14 +1476,14 @@ class Restriction  implements Serializable
 	private static String qualify (String columnName, String tableName)
 	{
 		//	Assumes - REPLACE(INITCAP(variable),'s','X') or UPPER(variable)
-		int pos = columnName.lastIndexOf('(')+1;	//	including (
+		int functionArgumentStart = columnName.lastIndexOf('(')+1;	//	including (
 		int end = columnName.indexOf(')');
 		// Column name is already qualified
 		if (columnName.contains(tableName + "."))
 			return columnName;
 		//	We have a Function in the ColumnName
-		if (pos != -1 && end != -1)
-			return columnName.substring(0, pos) + tableName + "." + columnName.substring(pos, end)
+		if (functionArgumentStart != -1 && end != -1)
+			return columnName.substring(0, functionArgumentStart) + tableName + "." + columnName.substring(functionArgumentStart, end)
 				+ columnName.substring(end);
 		return tableName + "." + columnName;
 	}	//	qualify
@@ -1599,12 +1599,12 @@ class Restriction  implements Serializable
 	static boolean hasPlaceholder (String sql)
 	{
 		boolean isInsideLiteral = false;
-		for (int i = 0; i < sql.length(); i++)
+		for (int characterIndex = 0; characterIndex < sql.length(); characterIndex++)
 		{
-			char c = sql.charAt(i);
-			if (c == '\'')
+			char sqlCharacter = sql.charAt(characterIndex);
+			if (sqlCharacter == '\'')
 				isInsideLiteral = !isInsideLiteral;
-			else if (c == '?' && !isInsideLiteral)
+			else if (sqlCharacter == '?' && !isInsideLiteral)
 				return true;
 		}
 		return false;
@@ -1635,19 +1635,19 @@ class Restriction  implements Serializable
 			return hasPlaceholder(DirectWhereClause) ? null : DirectWhereClause;
 		//
 		boolean isQualified = tableName != null && tableName.length() > 0;
-		StringBuilder sb = new StringBuilder();
-		sb.append(isQualified ? qualify(ColumnName, tableName) : ColumnName);
+		StringBuilder restrictionSql = new StringBuilder();
+		restrictionSql.append(isQualified ? qualify(ColumnName, tableName) : ColumnName);
 		//	NULL Operator
 		if ((Operator.equals("=") || Operator.equals("!="))
 			&& (Code == null
 				|| "NULL".equals (Code.toString().toUpperCase())))
 		{
-			sb.append(Operator.equals("=") ? " IS NULL " : " IS NOT NULL ");
-			return sb.toString();
+			restrictionSql.append(Operator.equals("=") ? " IS NULL " : " IS NOT NULL ");
+			return restrictionSql.toString();
 		}
-		sb.append(Operator);
+		restrictionSql.append(Operator);
 		if (Operator.equals(MQuery.NULL) || Operator.equals(MQuery.NOT_NULL))
-			return sb.toString();
+			return restrictionSql.toString();
 		Object code = Code;
 		try
 		{
@@ -1665,7 +1665,7 @@ class Restriction  implements Serializable
 		if (value == NOT_BINDABLE || value == null)
 			return null;
 		parameters.add(value);
-		sb.append('?');
+		restrictionSql.append('?');
 		if (MQuery.BETWEEN.equals(Operator))
 		{
 			Object codeTo = Code_to;
@@ -1683,9 +1683,9 @@ class Restriction  implements Serializable
 			if (valueTo == NOT_BINDABLE || valueTo == null)
 				return null;
 			parameters.add(valueTo);
-			sb.append(" AND ?");
+			restrictionSql.append(" AND ?");
 		}
-		return sb.toString();
+		return restrictionSql.toString();
 	}	//	getBoundSQL
 
 	/**

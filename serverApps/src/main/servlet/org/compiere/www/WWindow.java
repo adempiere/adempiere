@@ -603,7 +603,7 @@ public class WWindow extends HttpServlet
 					MQuery.applyFindAdvRequest(query, name -> WebUtil.getParameter(request, name),
 						allowedColumns, false);
 				}
-				catch (IllegalArgumentException e)
+				catch (IllegalArgumentException invalidFindRequestException)
 				{
 					valid = false;
 				}
@@ -631,9 +631,9 @@ public class WWindow extends HttpServlet
 		java.util.Set<String> allowed = new java.util.HashSet<String>();
 		if (tab == null)
 			return allowed;
-		for (int i = 0; i < tab.getFieldCount(); i++)
+		for (int fieldIndex = 0; fieldIndex < tab.getFieldCount(); fieldIndex++)
 		{
-			GridField field = tab.getField(i);
+			GridField field = tab.getField(fieldIndex);
 			if (field.isDisplayed())
 				allowed.add(field.getColumnName());
 		}
