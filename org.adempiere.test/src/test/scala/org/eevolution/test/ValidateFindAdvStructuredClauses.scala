@@ -63,6 +63,23 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
     query
   }
 
+  /** Model the contiguous request produced when the UI removes one row and renumbers the rest. */
+  private def removeAndRenumber(params: Map[String, String], removedIndex: Int): Map[String, String] = {
+    val clauseParameter = "^(findField|findOperator|findValue|findToValue|findLogic)([0-9]+)$".r
+    params.foldLeft(Map.empty[String, String]) { case (result, (name, value)) =>
+      name match {
+        case clauseParameter(prefix, index) =>
+          val oldIndex = index.toInt
+          if (oldIndex == removedIndex) result
+          else {
+            val newIndex = if (oldIndex > removedIndex) oldIndex - 1 else oldIndex
+            result + ((prefix + newIndex) -> value)
+          }
+        case _ => result + (name -> value)
+      }
+    }
+  }
+
   private def boundParameters(query: MQuery): Vector[AnyRef] =
     query.getBoundWhereClause(false).getParameters.asScala.toVector
 
@@ -850,6 +867,53 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
         assert(text.contains("findLogic"), s"$source does not submit clause logic")
         assert(!text.contains("orOption"), s"$source still offers OR logic")
       }
+    }
+  }
+
+  Feature("Cloned FindAdv clause removal keeps request indices contiguous") {
+
+    val findAdvs = List(
+      "org.compiere.mobile/WEB-INF/src/org/compiere/mobile/WFindAdv.java",
+      "serverApps/src/main/servlet/org/compiere/www/WFindAdv.java")
+
+    findAdvs.foreach { source =>
+      Scenario(s"$source removes cloned rows and renumbers all clause controls") {
+        val text = read(source)
+        assert(text.contains("function removeFindAdvClause(row)"), s"$source has no removal handler")
+        assert(text.contains("row.id === 'clauseRow0'"), s"$source does not protect row 0")
+        assert(text.contains("row.parentNode.removeChild(row)"), s"$source does not remove the selected row")
+        assert(text.contains("function renumberFindAdvClauses()"), s"$source has no renumbering handler")
+        assert(text.contains("renumberFindAdvClauses();"), s"$source does not renumber after removal")
+        assert(text.contains("var rows = document.getElementsByTagName('tr');"), s"$source does not inspect clause rows")
+        assert(text.contains("row.id = 'clauseRow' + n;"), s"$source does not renumber row IDs")
+        assert(text.contains("elements[j].name = elements[j].name.replace("), s"$source does not renumber field names")
+        assert(text.contains("elements[j].id = elements[j].id.replace("), s"$source does not renumber control IDs")
+        assert(text.contains("remove.value = 'Remove'"), s"$source has no removal control")
+        assert(text.contains("remove.onclick = function() { removeFindAdvClause(this.parentNode.parentNode); }"), s"$source does not connect the removal control to its row")
+      }
+    }
+
+    Scenario("a renumbered request preserves every clause after a removed middle row") {
+      val original = Map(
+        "findField0" -> "Name", "findOperator0" -> "LIKE", "findValue0" -> "Acme%",
+        "findField1" -> "Value", "findOperator1" -> "=", "findValue1" -> "100", "findLogic1" -> "AND",
+        "findField2" -> "DocumentNo", "findOperator2" -> "BETWEEN", "findValue2" -> "200",
+        "findToValue2" -> "300", "findLogic2" -> "AND",
+        "findField3" -> "Description", "findOperator3" -> "LIKE", "findValue3" -> "Widget", "findLogic3" -> "OR")
+      val remaining = removeAndRenumber(original, 1)
+      val expectedNames = Set(
+        "findField0", "findOperator0", "findValue0",
+        "findField1", "findOperator1", "findValue1", "findToValue1", "findLogic1",
+        "findField2", "findOperator2", "findValue2", "findLogic2")
+      assert(remaining.keySet == expectedNames, remaining.toString)
+      assert((0 until 3).forall(index => remaining.contains("findField" + index)), remaining.toString)
+
+      val query = applyRequest(remaining)
+      assert(query.getRestrictionCount == 3)
+      assert((0 until 3).map(index => query.getColumnName(index)).toVector ==
+        Vector("Name", "DocumentNo", "Description"))
+      assert(boundParameters(query) == Vector("Acme%", "200", "300", "Widget"))
+      assert(!query.getBoundWhereClause(false).getSql.contains(" OR "), query.getBoundWhereClause(false).getSql)
     }
   }
 
