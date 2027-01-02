@@ -871,6 +871,23 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
     }
   }
 
+  Feature("Mobile FindAdv submits through the GET validation path") {
+
+    val mobileSource = "org.compiere.mobile/WEB-INF/src/org/compiere/mobile/WFindAdv.java"
+
+    Scenario("the advanced FindAdv form uses GET") {
+      val text = read(mobileSource)
+      assert(text.contains("new form(MobileEnv.getBaseDirectory(\"/WWindow\"), form.METHOD_GET, form.ENC_DEFAULT)"),
+        "mobile advanced FindAdv must submit structured clauses with GET")
+    }
+
+    Scenario("the simple FIND form retains GET") {
+      val text = read(mobileSource)
+      assert(text.contains("form myForm = new form(\"WWindow\", form.METHOD_GET);"),
+        "simple FIND must retain its existing GET form")
+    }
+  }
+
   Feature("Cloned FindAdv clause removal keeps request indices contiguous") {
 
     val findAdvs = List(

@@ -255,7 +255,7 @@ private form createPageFind(HttpServletRequest request, HttpServletResponse resp
 
 private form createPageFindAdv (HttpServletRequest request, HttpServletResponse response, WWindowStatus ws) throws ServletException, IOException
 {    
-	form myForm = new form(MobileEnv.getBaseDirectory("/WWindow"), form.METHOD_POST, form.ENC_DEFAULT);
+	form myForm = new form(MobileEnv.getBaseDirectory("/WWindow"), form.METHOD_GET, form.ENC_DEFAULT);
 	myForm.setName("WForm");
 	
 	myForm.setOnSubmit("this.target=window.opener.name");
