@@ -28,6 +28,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -189,6 +190,7 @@ public class GridTab implements DataStatusListener, Evaluatee, Serializable
 	private MQuery 				m_query = new MQuery();
 	private String 				m_oldQuery = "0=9";
 	private String 				m_linkValue = "999999";
+	private boolean 			m_boundQuery = false;
 
 	/** Order By Array if SortNo 1..3   */
 	private String[]	    	m_OrderBys = new String[3];
@@ -718,15 +720,37 @@ public class GridTab implements DataStatusListener, Evaluatee, Serializable
 		m_extendedWhere = where.toString();
 
 		//	Final Query
+		boolean findAdvQuery = m_query.isFindAdvQuery();
+		boolean previousBoundQuery = m_boundQuery;
+		String q = null;
+		boolean useBound = false;
 		if (m_query.isActive())
 		{
-			String q = validateQuery(m_query);
-			if (q != null)
+			q = validateQuery(m_query);
+			if (findAdvQuery && q != null)
 			{
-				if (where.length() > 0 )
-					where.append(" AND ");
-				where.append(" (").append(q).append(")");
+				MQuery.BoundWhereClause bound = getBoundValidatedQuery(m_query, q);
+				if (bound != null && isBoundChannelUsable(where, bound))
+				{
+					q = bound.getSql();
+					if (!bound.getParameters().isEmpty())
+					{
+						m_mTable.clearParameterWHERE();
+						for (int i = 0; i < bound.getParameters().size(); i++)
+							m_mTable.setParameterWHERE(i, bound.getParameters().get(i), true);
+						useBound = true;
+					}
+				}
 			}
+		}
+		if (!useBound && previousBoundQuery)
+			m_mTable.clearParameterWHERE();
+		m_boundQuery = useBound;
+		if (q != null)
+		{
+			if (where.length() > 0 )
+				where.append(" AND ");
+			where.append(" (").append(q).append(")");
 		}
 
 		/**
@@ -735,7 +759,9 @@ public class GridTab implements DataStatusListener, Evaluatee, Serializable
 		log.fine("#" + m_vo.TabNo + " - " + where);
 		if (m_mTable.isOpen())
 		{
-			if (refresh)
+			// A FindAdv query must rebuild its bound SQL and parameters; a
+			// transition away from a bound query must not refresh the old SQL.
+			if (refresh && !findAdvQuery && !previousBoundQuery)
 				m_mTable.dataRefreshAll();
 			else
 				m_mTable.dataRequery(where.toString(), m_vo.onlyCurrentRows && !isDetail(), onlyCurrentDays);
@@ -906,6 +932,130 @@ public class GridTab implements DataStatusListener, Evaluatee, Serializable
 		log.fine(result.toString());
 		return result.toString();
 	}	//	validateQuery
+
+	/**
+	 *	Return the bound form of a validated FindAdv query, retaining literal
+	 *	validation results when no safe bound representation exists.
+	 */
+	private MQuery.BoundWhereClause getBoundValidatedQuery (MQuery query, String literal)
+	{
+		if (literal == null)
+			return null;
+		String unqualified = query.getWhereClause();
+		if (literal.equals(unqualified))
+			return query.getBoundWhereClause(false, this::convertFindAdvValue);
+		String qualified = query.getWhereClause(true);
+		if (literal.equals(qualified))
+			return query.getBoundWhereClause(true, this::convertFindAdvValue);
+		// validateQuery can wrap a restriction in an EXISTS/IN subquery. Replace
+		// only its inner literal restriction and retain the validated outer SQL.
+		if (literal.endsWith(")") && qualified.length() > 0)
+		{
+			int start = literal.lastIndexOf(qualified);
+			if (start >= 0 && start + qualified.length() == literal.length() - 1)
+			{
+				MQuery.BoundWhereClause bound = query.getBoundWhereClause(true, this::convertFindAdvValue);
+				return new MQuery.BoundWhereClause(
+					literal.substring(0, start) + bound.getSql() + ")", bound.getParameters());
+			}
+		}
+		return new MQuery.BoundWhereClause(literal, Collections.<Object>emptyList());
+	}	//	getBoundValidatedQuery
+
+	/**
+	 *	A bound channel is safe only when its placeholders and values agree and
+	 *	the tab/detail prefix cannot introduce placeholders of its own.
+	 */
+	private boolean isBoundChannelUsable (StringBuffer where, MQuery.BoundWhereClause bound)
+	{
+		if (bound == null || where.indexOf("@") >= 0 || placeholderCount(where.toString()) > 0)
+			return false;
+		return placeholderCount(bound.getSql()) == bound.getParameters().size();
+	}	//	isBoundChannelUsable
+
+	/** Count placeholders outside SQL string literals. */
+	private int placeholderCount (String sql)
+	{
+		int count = 0;
+		boolean insideLiteral = false;
+		for (int i = 0; i < sql.length(); i++)
+		{
+			char c = sql.charAt(i);
+			if (c == '\'')
+				insideLiteral = !insideLiteral;
+			else if (c == '?' && !insideLiteral)
+				count++;
+		}
+		return count;
+	}	//	placeholderCount
+
+	/**
+	 *	Convert a FindAdv request value using the displayed field's storage type.
+	 *	Unknown fields and text values retain the original value.
+	 */
+	private Object convertFindAdvValue (String columnName, Object value)
+	{
+		if (columnName == null || !(value instanceof String))
+			return value;
+		String baseColumn = columnName;
+		if (baseColumn.startsWith("UPPER(") && baseColumn.endsWith(")"))
+			baseColumn = baseColumn.substring(6, baseColumn.length() - 1);
+		GridField field = getField(columnName);
+		if (field == null)
+		{
+			GridField[] fields = getFields();
+			if (fields != null)
+				for (GridField candidate : fields)
+					if (columnName.equals(candidate.getColumnSQL(false))
+						|| baseColumn.equals(candidate.getColumnSQL(false))
+						|| baseColumn.equals(candidate.getColumnName()))
+					{
+						field = candidate;
+						break;
+					}
+		}
+		if (field == null)
+			return value;
+		String text = (String)value;
+		try
+		{
+			Class<?> type = DisplayType.getClass(field.getDisplayType(), true);
+			if (type == Integer.class)
+				return Integer.valueOf(text);
+			if (type == BigDecimal.class)
+				return new BigDecimal(text);
+			if (type == Timestamp.class)
+			{
+				java.util.Date date;
+				try
+				{
+					date = DisplayType.getTimestampFormat_Default().parse(text);
+				}
+				catch (java.text.ParseException e)
+				{
+					date = DisplayType.getDateFormat_JDBC().parse(text);
+				}
+				return new Timestamp(date.getTime());
+			}
+			if (type == Boolean.class)
+			{
+				if ("Y".equalsIgnoreCase(text))
+					return Boolean.TRUE;
+				if ("N".equalsIgnoreCase(text))
+					return Boolean.FALSE;
+				throw new IllegalArgumentException("FindAdv value is not Y/N for " + columnName);
+			}
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw e;
+		}
+		catch (Exception e)
+		{
+			throw new IllegalArgumentException("FindAdv value is invalid for " + columnName, e);
+		}
+		return value;
+	}	//	convertFindAdvValue
 
 
 	/**************************************************************************

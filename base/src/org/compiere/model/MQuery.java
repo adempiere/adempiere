@@ -28,6 +28,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.logging.Level;
 
@@ -920,6 +921,19 @@ public class MQuery implements Serializable
 	 */
 	public BoundWhereClause getBoundWhereClause (boolean fullyQualified)
 	{
+		return getBoundWhereClause(fullyQualified, null);
+	}	//	getBoundWhereClause
+
+	/**
+	 * 	Create a bound where clause, optionally converting FindAdv request values
+	 * 	to the storage type of their displayed column. Like patterns remain text.
+	 * 	@param fullyQualified fully qualified Table.ColumnName
+	 * 	@param valueConverter optional column/value converter for FindAdv values
+	 * 	@return where clause and parameters; literal fallback if a value cannot be bound
+	 */
+	public BoundWhereClause getBoundWhereClause (boolean fullyQualified,
+		BiFunction<String, Object, Object> valueConverter)
+	{
 		if (! isActive())
 			return new BoundWhereClause("", Collections.<Object>emptyList());
 		//
@@ -935,7 +949,7 @@ public class MQuery implements Serializable
 				sql.append(restriction.andCondition ? " AND " : " OR ");
 			for ( ; currentDepth < restriction.joinDepth; currentDepth++ )
 				sql.append('(');
-			String restrictionSql = restriction.getBoundSQL(tableName, parameters);
+			String restrictionSql = restriction.getBoundSQL(tableName, parameters, valueConverter);
 			if (restrictionSql == null)
 			{
 				s_log.fine("Restriction cannot be bound, literal where clause used: " + restriction);
@@ -1026,6 +1040,18 @@ public class MQuery implements Serializable
 			return false;
 		return ((Restriction)m_list.get(index)).findAdvCreated;
 	}	//	isFindAdvRestriction
+
+	/**
+	 * 	Is this query using restrictions created by the FindAdv request helper?
+	 * 	@return true when at least one restriction has the FindAdv marker
+	 */
+	public boolean isFindAdvQuery ()
+	{
+		for (Restriction restriction : m_list)
+			if (restriction.findAdvCreated)
+				return true;
+		return false;
+	}	//	isFindAdvQuery
 
 	/**
 	 * 	Is Query Active
@@ -1592,6 +1618,19 @@ class Restriction  implements Serializable
 	 */
 	String getBoundSQL (String tableName, List<Object> parameters)
 	{
+		return getBoundSQL(tableName, parameters, null);
+	}	//	getBoundSQL
+
+	/**
+	 * 	Return SQL with placeholders, converting only FindAdv-created values when requested.
+	 * 	@param tableName optional table name
+	 * 	@param parameters list that receives the values of the placeholders, in order
+	 * 	@param valueConverter optional column/value converter for FindAdv values
+	 * 	@return SQL WHERE construct, or null if it cannot be bound
+	 */
+	String getBoundSQL (String tableName, List<Object> parameters,
+		BiFunction<String, Object, Object> valueConverter)
+	{
 		if (DirectWhereClause != null)
 			return hasPlaceholder(DirectWhereClause) ? null : DirectWhereClause;
 		//
@@ -1609,15 +1648,39 @@ class Restriction  implements Serializable
 		sb.append(Operator);
 		if (Operator.equals(MQuery.NULL) || Operator.equals(MQuery.NOT_NULL))
 			return sb.toString();
-		Object value = toBindValue(Code);
-		if (value == NOT_BINDABLE)
+		Object code = Code;
+		try
+		{
+			if (findAdvCreated && valueConverter != null
+				&& !MQuery.LIKE.equals(Operator) && !MQuery.NOT_LIKE.equals(Operator))
+				code = valueConverter.apply(ColumnName, code);
+		}
+		catch (RuntimeException e)
+		{
+			return null;	//	use the validated literal clause
+		}
+		Object value = toBindValue(code);
+		// Null and empty values retain the literal SQL semantics; do not turn them
+		// into an unbound or always-unknown comparison.
+		if (value == NOT_BINDABLE || value == null)
 			return null;
 		parameters.add(value);
 		sb.append('?');
 		if (MQuery.BETWEEN.equals(Operator))
 		{
-			Object valueTo = toBindValue(Code_to);
-			if (valueTo == NOT_BINDABLE)
+			Object codeTo = Code_to;
+			try
+			{
+				if (findAdvCreated && valueConverter != null
+					&& !MQuery.LIKE.equals(Operator) && !MQuery.NOT_LIKE.equals(Operator))
+					codeTo = valueConverter.apply(ColumnName, codeTo);
+			}
+			catch (RuntimeException e)
+			{
+				return null;	//	use the validated literal clause
+			}
+			Object valueTo = toBindValue(codeTo);
+			if (valueTo == NOT_BINDABLE || valueTo == null)
 				return null;
 			parameters.add(valueTo);
 			sb.append(" AND ?");

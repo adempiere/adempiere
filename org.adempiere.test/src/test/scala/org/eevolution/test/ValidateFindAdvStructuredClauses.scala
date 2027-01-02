@@ -15,12 +15,15 @@
 
 package org.eevolution.test
 
+import java.lang.reflect.{InvocationHandler, Proxy}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
+import java.sql.{PreparedStatement, ResultSet, SQLException, Timestamp}
 import java.util.Properties
 import java.util.function.Function
 
 import org.compiere.model.{GridField, GridFieldVO, GridTab, GridTabVO, GridTable, MQuery}
+import org.compiere.util.DisplayType
 import org.scalatest.GivenWhenThen
 import org.scalatest.featurespec.AnyFeatureSpec
 
@@ -69,6 +72,7 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
     constructor.setAccessible(true)
     val vo = constructor.newInstance(new Properties(), Int.box(0))
     vo.TableName = "C_Order"
+    vo.WhereClause = ""
     val tab = new GridTab(vo, null)
     val fieldsField = classOf[GridTable].getDeclaredField("m_fields")
     fieldsField.setAccessible(true)
@@ -76,7 +80,7 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
     columns.foreach { column =>
       val fieldVO = GridFieldVO.createStdField(new Properties(), 0, 0, 0, 0, false, true, true)
       fieldVO.ColumnName = column
-      fieldVO.displayType = 0
+      fieldVO.displayType = if (column.endsWith("_ID")) DisplayType.ID else 0
       fieldVO.AD_Reference_Value_ID = 0
       fields.add(new GridField(fieldVO))
     }
@@ -87,6 +91,194 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
     val method = classOf[GridTab].getDeclaredMethod("validateQuery", classOf[MQuery])
     method.setAccessible(true)
     method.invoke(tab, query).asInstanceOf[String]
+  }
+
+  /** Capture the SQL and parameters handed to GridTable without opening a database connection. */
+  private class CapturingGridTable extends GridTable(new Properties(), 0, "C_Order", 0, 0, false) {
+    var capturedWhere: String = ""
+    var capturedParameters: Vector[AnyRef] = Vector.empty
+
+    override def isOpen(): Boolean = true
+    override def getColumnCount(): Int = 0
+
+    override def dataRequery(whereClause: String, onlyCurrentRows: Boolean, onlyCurrentDays: Int): Boolean = {
+      capturedWhere = whereClause
+      true
+    }
+
+    override def setSelectWhereClause(whereClause: String, onlyCurrentRows: Boolean, onlyCurrentDays: Int): Boolean = {
+      capturedWhere = whereClause
+      true
+    }
+
+    override def open(maxRows: Int): Boolean = {
+      capturedWhere = getSelectWhereClause()
+      true
+    }
+
+    private def captureParameter(index: Int, parameter: AnyRef): Unit = {
+      if (index < capturedParameters.size)
+        capturedParameters = capturedParameters.updated(index, parameter)
+      else
+        capturedParameters = capturedParameters :+ parameter
+    }
+
+    override def setParameterWHERE(index: Int, parameter: AnyRef): Unit = {
+      captureParameter(index, parameter)
+    }
+
+    override def setParameterWHERE(index: Int, parameter: AnyRef, findAdv: Boolean): Unit = {
+      captureParameter(index, parameter)
+    }
+
+    override def clearParameterWHERE(): Unit = {
+      capturedParameters = Vector.empty
+    }
+  }
+
+  private def capturingTab(columns: String*): (GridTab, CapturingGridTable) = {
+    val tab = validationTab(columns: _*)
+    val table = new CapturingGridTable
+    val fieldsField = classOf[GridTable].getDeclaredField("m_fields")
+    fieldsField.setAccessible(true)
+    fieldsField.set(table, fieldsField.get(tab.getMTable))
+    val tableField = classOf[GridTab].getDeclaredField("m_mTable")
+    tableField.setAccessible(true)
+    tableField.set(tab, table)
+    val loadCompleteField = classOf[GridTab].getDeclaredField("m_loadComplete")
+    loadCompleteField.setAccessible(true)
+    loadCompleteField.setBoolean(tab, true)
+    (tab, table)
+  }
+
+  /** Build SELECT and COUNT SQL without executing either statement. */
+  private def generatedSql(whereClause: String): (String, String) = {
+    val tab = validationTab("Name")
+    val table = new GridTable(new Properties(), 0, "C_Order", 0, 0, false)
+    val fieldsField = classOf[GridTable].getDeclaredField("m_fields")
+    fieldsField.setAccessible(true)
+    fieldsField.set(table, fieldsField.get(tab.getMTable))
+    table.setSelectWhereClause(whereClause, false, 0)
+    val create = classOf[GridTable].getDeclaredMethod("createSelectSql")
+    create.setAccessible(true)
+    create.invoke(table)
+    val sqlField = classOf[GridTable].getDeclaredField("m_SQL")
+    val countField = classOf[GridTable].getDeclaredField("m_SQL_Count")
+    sqlField.setAccessible(true)
+    countField.setAccessible(true)
+    (sqlField.get(table).asInstanceOf[String], countField.get(table).asInstanceOf[String])
+  }
+
+  /** Record the actual GridTable loader bindings without opening a connection. */
+  private def statementCalls(countSQL: Boolean): Vector[(String, Int, AnyRef)] = {
+    val table = new GridTable(new Properties(), 0, "C_Order", 0, 0, false)
+    table.setParameterSELECT(0, "select")
+    table.setParameterWHERE(0, Int.box(7))
+    table.setParameterWHERE(1, "where")
+    val loaderClass = Class.forName("org.compiere.model.GridTable$Loader")
+    val constructor = loaderClass.getDeclaredConstructor(classOf[GridTable])
+    constructor.setAccessible(true)
+    val loader = constructor.newInstance(table)
+    val calls = scala.collection.mutable.ArrayBuffer[(String, Int, AnyRef)]()
+    val handler = new InvocationHandler {
+      override def invoke(proxy: AnyRef, method: java.lang.reflect.Method, args: Array[AnyRef]): AnyRef = {
+        if (method.getName.startsWith("set") && args != null && args.length == 2)
+          calls += ((method.getName, args(0).asInstanceOf[java.lang.Integer].intValue(), args(1)))
+        if (method.getReturnType == java.lang.Void.TYPE) null
+        else if (method.getReturnType == java.lang.Boolean.TYPE) java.lang.Boolean.FALSE
+        else if (method.getReturnType == java.lang.Integer.TYPE) Int.box(0)
+        else if (method.getReturnType == java.lang.Long.TYPE) java.lang.Long.valueOf(0L)
+        else null
+      }
+    }
+    val statement = Proxy.newProxyInstance(classOf[PreparedStatement].getClassLoader,
+      Array(classOf[PreparedStatement]), handler).asInstanceOf[PreparedStatement]
+    val method = loaderClass.getDeclaredMethod("setParameter", classOf[PreparedStatement], java.lang.Boolean.TYPE)
+    method.setAccessible(true)
+    method.invoke(loader, statement, Boolean.box(countSQL))
+    calls.toVector
+  }
+
+  /** A statement proxy that runs the real GridTable loader without a database. */
+  private def defaultValue(method: java.lang.reflect.Method): AnyRef = {
+    val returnType = method.getReturnType
+    if (returnType == java.lang.Void.TYPE) null
+    else if (returnType == java.lang.Boolean.TYPE) java.lang.Boolean.FALSE
+    else if (returnType == java.lang.Integer.TYPE) Int.box(0)
+    else if (returnType == java.lang.Long.TYPE) java.lang.Long.valueOf(0L)
+    else null
+  }
+
+  private class LoaderStubTable extends GridTable(new Properties(), 0, "C_Order", 0, 0, false) {
+    val preparedSql = scala.collection.mutable.ArrayBuffer[String]()
+    val calls = scala.collection.mutable.ArrayBuffer[(String, String, Int, AnyRef)]()
+    var executeQueryCount = 0
+    var failBindingSql = ""
+    var failAllBindings = false
+
+    private def resultSetProxy(): ResultSet = {
+      val handler = new InvocationHandler {
+        override def invoke(proxy: AnyRef, method: java.lang.reflect.Method, args: Array[AnyRef]): AnyRef = {
+          if (method.getName == "next") java.lang.Boolean.FALSE
+          else if (method.getName == "getInt") Int.box(0)
+          else defaultValue(method)
+        }
+      }
+      Proxy.newProxyInstance(classOf[ResultSet].getClassLoader,
+        Array(classOf[ResultSet]), handler).asInstanceOf[ResultSet]
+    }
+
+    override def prepareGridStatement(sql: String, trxName: String): PreparedStatement = {
+      preparedSql += sql
+      val handler = new InvocationHandler {
+        override def invoke(proxy: AnyRef, method: java.lang.reflect.Method, args: Array[AnyRef]): AnyRef = {
+          val name = method.getName
+          if (name == "executeQuery") {
+            executeQueryCount += 1
+            resultSetProxy()
+          } else if (name.startsWith("set") && args != null && args.length == 2) {
+            val index = args(0).asInstanceOf[java.lang.Integer].intValue()
+            calls += ((sql, name, index, args(1)))
+            if (failAllBindings || failBindingSql == sql)
+              throw new SQLException("stub binding failure")
+            null
+          } else
+            defaultValue(method)
+        }
+      }
+      Proxy.newProxyInstance(classOf[PreparedStatement].getClassLoader,
+        Array(classOf[PreparedStatement]), handler).asInstanceOf[PreparedStatement]
+    }
+  }
+
+  private def loaderStubTable(): LoaderStubTable = {
+    val table = new LoaderStubTable
+    val tab = validationTab("Name")
+    val fieldsField = classOf[GridTable].getDeclaredField("m_fields")
+    fieldsField.setAccessible(true)
+    fieldsField.set(table, fieldsField.get(tab.getMTable))
+    table
+  }
+
+  private def setGridField(table: GridTable, name: String, value: AnyRef): Unit = {
+    val field = classOf[GridTable].getDeclaredField(name)
+    field.setAccessible(true)
+    field.set(table, value)
+  }
+
+  private def loaderFor(table: GridTable, selectSQL: String, countSQL: String): AnyRef = {
+    setGridField(table, "m_SQL", selectSQL)
+    setGridField(table, "m_SQL_Count", countSQL)
+    val loaderClass = Class.forName("org.compiere.model.GridTable$Loader")
+    val constructor = loaderClass.getDeclaredConstructor(classOf[GridTable])
+    constructor.setAccessible(true)
+    constructor.newInstance(table)
+  }
+
+  private def openLoader(loader: AnyRef, maxRows: Int): Int = {
+    val method = loader.getClass.getDeclaredMethod("open", classOf[Int])
+    method.setAccessible(true)
+    method.invoke(loader, Int.box(maxRows)).asInstanceOf[Int]
   }
 
   /** Model the servlet boundary: only a valid, active query may be executed. */
@@ -293,6 +485,199 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
       assert(query.getColumnName(0) == "C_DocTypeTarget_ID", where)
       assert(query.getColumnName(1) == "Name", where)
       assert(where == "(C_DocTypeTarget_ID='1' AND Name LIKE '%Acme%')", where)
+    }
+  }
+
+  Feature("FindAdv queries use the production bound channel") {
+
+    Scenario("a structured Name clause reaches GridTable as bound SQL and its original value") {
+      val payload = "' OR 1=1 --"
+      val (tab, table) = capturingTab("Name")
+      val query = new MQuery("C_Order")
+      MQuery.applyFindAdvRequest(query, parameterLookup(Map(
+        "findField0" -> "Name", "findOperator0" -> "LIKE", "findValue0" -> payload)),
+        java.util.Arrays.asList("Name"), false)
+      tab.setQuery(query)
+      tab.query(false)
+
+      assert(table.capturedWhere.contains("(Name LIKE ?)"), table.capturedWhere)
+      assert(!table.capturedWhere.contains(payload), table.capturedWhere)
+      assert(table.capturedParameters == Vector(payload), table.capturedParameters.toString)
+    }
+
+    Scenario("a FindAdv ID clause binds an Integer in placeholder order") {
+      val (tab, table) = capturingTab("C_DocTypeTarget_ID")
+      val query = new MQuery("C_Order")
+      MQuery.applyFindAdvRequest(query, parameterLookup(Map(
+        "findField0" -> "C_DocTypeTarget_ID", "findOperator0" -> "BETWEEN",
+        "findValue0" -> "1", "findToValue0" -> "2")),
+        java.util.Arrays.asList("C_DocTypeTarget_ID"), false)
+      tab.setQuery(query)
+      tab.query(false)
+
+      assert(table.capturedWhere.contains("(C_DocTypeTarget_ID BETWEEN ? AND ?)"), table.capturedWhere)
+      assert(table.capturedParameters == Vector(Int.box(1), Int.box(2)), table.capturedParameters.toString)
+    }
+
+    Scenario("multiple FindAdv clauses retain placeholder order") {
+      val payload = "Acme%"
+      val (tab, table) = capturingTab("Name", "C_DocTypeTarget_ID")
+      val query = new MQuery("C_Order")
+      MQuery.applyFindAdvRequest(query, parameterLookup(Map(
+        "findField0" -> "Name", "findOperator0" -> "LIKE", "findValue0" -> payload,
+        "findField1" -> "C_DocTypeTarget_ID", "findOperator1" -> "BETWEEN",
+        "findValue1" -> "1", "findToValue1" -> "2")),
+        java.util.Arrays.asList("Name", "C_DocTypeTarget_ID"), false)
+      tab.setQuery(query)
+      tab.query(false)
+
+      assert(table.capturedWhere.contains("Name LIKE ? AND C_DocTypeTarget_ID BETWEEN ? AND ?"), table.capturedWhere)
+      assert(table.capturedParameters == Vector(payload, Int.box(1), Int.box(2)), table.capturedParameters.toString)
+    }
+
+    Scenario("a value that cannot be converted retains literal fallback") {
+      val (tab, table) = capturingTab("C_DocTypeTarget_ID")
+      val query = new MQuery("C_Order")
+      MQuery.applyFindAdvRequest(query, parameterLookup(Map(
+        "findField0" -> "C_DocTypeTarget_ID", "findOperator0" -> "=", "findValue0" -> "not-an-integer")),
+        java.util.Arrays.asList("C_DocTypeTarget_ID"), false)
+      tab.setQuery(query)
+      tab.query(false)
+
+      assert(table.capturedParameters.isEmpty, table.capturedParameters.toString)
+      assert(table.capturedWhere.contains(query.getWhereClause(false)), table.capturedWhere)
+      assert(!table.capturedWhere.contains("?"), table.capturedWhere)
+    }
+
+    Scenario("a literal query after a bound query clears old parameters") {
+      val (tab, table) = capturingTab("Name")
+      val findAdv = new MQuery("C_Order")
+      MQuery.applyFindAdvRequest(findAdv, parameterLookup(Map(
+        "findField0" -> "Name", "findOperator0" -> "LIKE", "findValue0" -> "Acme%")),
+        java.util.Arrays.asList("Name"), false)
+      tab.setQuery(findAdv)
+      tab.query(false)
+      assert(table.capturedParameters == Vector("Acme%"), table.capturedParameters.toString)
+
+      val ordinary = new MQuery("C_Order")
+      ordinary.addRestriction("Name", MQuery.LIKE, "Literal%")
+      tab.setQuery(ordinary)
+      tab.query(false)
+      assert(table.capturedParameters.isEmpty, table.capturedParameters.toString)
+      assert(table.capturedWhere.contains("Name LIKE 'Literal%'"), table.capturedWhere)
+    }
+
+    Scenario("the bound clause reaches both SELECT and COUNT SQL") {
+      val (select, count) = generatedSql("(Name LIKE ?)")
+      assert(select.contains("(Name LIKE ?)"), select)
+      assert(count.contains("SELECT COUNT(*) FROM C_Order"), count)
+      assert(count.contains("(Name LIKE ?)"), count)
+    }
+
+    Scenario("the GridTable binder orders SELECT and WHERE values and omits SELECT values for COUNT") {
+      val select = statementCalls(false)
+      assert(select == Vector(("setString", 1, "select"), ("setInt", 2, Int.box(7)),
+        ("setString", 3, "where")), select.toString)
+      val count = statementCalls(true)
+      assert(count == Vector(("setInt", 1, Int.box(7)), ("setString", 2, "where")), count.toString)
+    }
+
+    Scenario("the real loader orders FindAdv SELECT and COUNT parameters and retains access SQL") {
+      val table = loaderStubTable()
+      val selectSQL = "SELECT ? FROM C_Order WHERE (Name LIKE ?) AND C_Order.AD_Client_ID=11"
+      val countSQL = "SELECT COUNT(*) FROM C_Order WHERE (Name LIKE ?) AND C_Order.AD_Client_ID=11"
+      val loader = loaderFor(table, selectSQL, countSQL)
+      table.setParameterSELECT(0, "select", true)
+      table.setParameterWHERE(0, "Acme%", true)
+      table.setParameterWHERE(1, Int.box(7), true)
+
+      val rows = openLoader(loader, 0)
+      assert(rows == 0, rows.toString)
+      assert(table.preparedSql.toVector == Vector(countSQL, selectSQL), table.preparedSql.toString)
+      assert(table.executeQueryCount == 2, table.executeQueryCount.toString)
+      val selectCalls = table.calls.filter(_._1 == selectSQL).toVector
+      val countCalls = table.calls.filter(_._1 == countSQL).toVector
+      assert(selectCalls == Vector(
+        (selectSQL, "setString", 1, "select"),
+        (selectSQL, "setString", 2, "Acme%"),
+        (selectSQL, "setInt", 3, Int.box(7))), selectCalls.toString)
+      assert(countCalls == Vector(
+        (countSQL, "setString", 1, "Acme%"),
+        (countSQL, "setInt", 2, Int.box(7))), countCalls.toString)
+      assert(selectSQL.contains("C_Order.AD_Client_ID=11") && countSQL.contains("C_Order.AD_Client_ID=11"))
+    }
+
+    Scenario("non-FindAdv Boolean and Timestamp values retain legacy String binding") {
+      val table = loaderStubTable()
+      val selectSQL = "SELECT * FROM C_Order WHERE Active=? AND Created=? AND C_Order.AD_Client_ID=11"
+      val countSQL = "SELECT COUNT(*) FROM C_Order WHERE Active=? AND Created=? AND C_Order.AD_Client_ID=11"
+      val loader = loaderFor(table, selectSQL, countSQL)
+      val timestamp = new Timestamp(0L)
+      table.setParameterWHERE(0, java.lang.Boolean.TRUE)
+      table.setParameterWHERE(1, timestamp)
+
+      val rows = openLoader(loader, 0)
+      assert(rows == 0, rows.toString)
+      val selectCalls = table.calls.filter(_._1 == selectSQL).toVector
+      val countCalls = table.calls.filter(_._1 == countSQL).toVector
+      assert(selectCalls == Vector(
+        (selectSQL, "setString", 1, "true"),
+        (selectSQL, "setString", 2, timestamp.toString)), selectCalls.toString)
+      assert(countCalls == Vector(
+        (countSQL, "setString", 1, "true"),
+        (countSQL, "setString", 2, timestamp.toString)), countCalls.toString)
+      assert(!table.calls.exists(_._2 == "setTimestamp"), table.calls.toString)
+    }
+
+    Scenario("a FindAdv COUNT binding failure fails closed without executing") {
+      val table = loaderStubTable()
+      val selectSQL = "SELECT Name FROM C_Order WHERE (Name LIKE ?) AND C_Order.AD_Client_ID=11"
+      val countSQL = "SELECT COUNT(*) FROM C_Order WHERE (Name LIKE ?) AND C_Order.AD_Client_ID=11"
+      val loader = loaderFor(table, selectSQL, countSQL)
+      table.setParameterWHERE(0, "Acme%", true)
+      table.failBindingSql = countSQL
+
+      val rows = openLoader(loader, 0)
+      assert(rows == -1, rows.toString)
+      assert(table.executeQueryCount == 0, table.executeQueryCount.toString)
+      assert(table.calls.exists(_._1 == countSQL), table.calls.toString)
+    }
+
+    Scenario("a FindAdv SELECT binding failure does not execute the failed statement") {
+      val table = loaderStubTable()
+      val selectSQL = "SELECT Name FROM C_Order WHERE (Name LIKE ?) AND C_Order.AD_Client_ID=11"
+      val countSQL = "SELECT COUNT(*) FROM C_Order WHERE (Name LIKE ?) AND C_Order.AD_Client_ID=11"
+      val loader = loaderFor(table, selectSQL, countSQL)
+      table.setParameterWHERE(0, "Acme%", true)
+      table.failBindingSql = selectSQL
+
+      val rows = openLoader(loader, 0)
+      assert(rows == -1, rows.toString)
+      assert(table.executeQueryCount == 1, table.executeQueryCount.toString)
+      assert(table.calls.exists(_._1 == selectSQL), table.calls.toString)
+    }
+
+    Scenario("GridTable.open propagates a FindAdv binding failure") {
+      val table = loaderStubTable()
+      table.setSelectWhereClause("(Name LIKE ?)", false, 0)
+      table.setParameterWHERE(0, "Acme%", true)
+      table.failAllBindings = true
+
+      assert(!table.open(0), "the public open method must fail closed")
+      assert(table.executeQueryCount == 0, table.executeQueryCount.toString)
+    }
+
+    Scenario("an ordinary restriction retains the literal production path") {
+      val payload = "' OR 1=1 --"
+      val (tab, table) = capturingTab("Name")
+      val query = new MQuery("C_Order")
+      query.addRestriction("Name", MQuery.LIKE, payload)
+      tab.setQuery(query)
+      tab.query(false)
+
+      assert(table.capturedParameters.isEmpty, table.capturedParameters.toString)
+      assert(table.capturedWhere.contains(query.getWhereClause(false)), table.capturedWhere)
+      assert(table.capturedWhere.contains("Name LIKE ''' OR 1=1 --'"), table.capturedWhere)
     }
   }
 
