@@ -17,9 +17,10 @@ package org.eevolution.test
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
+import java.util.Properties
 import java.util.function.Function
 
-import org.compiere.model.MQuery
+import org.compiere.model.{GridField, GridFieldVO, GridTab, GridTabVO, GridTable, MQuery}
 import org.scalatest.GivenWhenThen
 import org.scalatest.featurespec.AnyFeatureSpec
 
@@ -61,6 +62,32 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
 
   private def boundParameters(query: MQuery): Vector[AnyRef] =
     query.getBoundWhereClause(false).getParameters.asScala.toVector
+
+  /** Build a GridTab with only the fields needed by validateQuery, without a DB connection. */
+  private def validationTab(columns: String*): GridTab = {
+    val constructor = classOf[GridTabVO].getDeclaredConstructor(classOf[Properties], classOf[Int])
+    constructor.setAccessible(true)
+    val vo = constructor.newInstance(new Properties(), Int.box(0))
+    vo.TableName = "C_Order"
+    val tab = new GridTab(vo, null)
+    val fieldsField = classOf[GridTable].getDeclaredField("m_fields")
+    fieldsField.setAccessible(true)
+    val fields = fieldsField.get(tab.getMTable).asInstanceOf[java.util.ArrayList[GridField]]
+    columns.foreach { column =>
+      val fieldVO = GridFieldVO.createStdField(new Properties(), 0, 0, 0, 0, false, true, true)
+      fieldVO.ColumnName = column
+      fieldVO.displayType = 0
+      fieldVO.AD_Reference_Value_ID = 0
+      fields.add(new GridField(fieldVO))
+    }
+    tab
+  }
+
+  private def validate(tab: GridTab, query: MQuery): String = {
+    val method = classOf[GridTab].getDeclaredMethod("validateQuery", classOf[MQuery])
+    method.setAccessible(true)
+    method.invoke(tab, query).asInstanceOf[String]
+  }
 
   /** Model the servlet boundary: only a valid, active query may be executed. */
   private def requestQuery(params: Map[String, String]): Option[MQuery] = {
@@ -230,6 +257,42 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
       assert(unbalanced.getRestrictionCount == 1)
       assert(boundParameters(unbalanced) == Vector("'Acme"))
       assert(unbalanced.getBoundWhereClause(false).getSql.contains("?"))
+    }
+  }
+
+  Feature("FindAdv restrictions preserve their selected column during GridTab validation") {
+
+    Scenario("a single structured C_DocTypeTarget_ID clause is not rewritten") {
+      val tab = validationTab("C_DocTypeTarget_ID", "C_DocType_ID")
+      val query = new MQuery("C_Order")
+      MQuery.applyFindAdvRequest(query, parameterLookup(Map(
+        "findField0" -> "C_DocTypeTarget_ID", "findOperator0" -> "=", "findValue0" -> "1")),
+        java.util.Arrays.asList("C_DocTypeTarget_ID", "C_DocType_ID"), false)
+      assert(query.getRestrictionCount == 1)
+      val where = validate(tab, query)
+      assert(query.getColumnName(0) == "C_DocTypeTarget_ID", where)
+      assert(where == "(C_DocTypeTarget_ID='1')", where)
+    }
+
+    Scenario("ordinary zoom synonyms retain their existing GridTab rewrite") {
+      val tab = validationTab("C_DocTypeTarget_ID", "C_DocType_ID")
+      val query = new MQuery("C_Order")
+      query.addRestriction("C_DocTypeTarget_ID", MQuery.EQUAL, "1")
+      val where = validate(tab, query)
+      assert(query.getColumnName(0) == "C_DocType_ID", where)
+      assert(where == "(C_DocType_ID='1')", where)
+      assert(MQuery.getZoomColumnName("C_DocTypeTarget_ID") == "C_DocType_ID")
+    }
+
+    Scenario("multiple restrictions retain their existing early return") {
+      val tab = validationTab("C_DocTypeTarget_ID", "C_DocType_ID", "Name")
+      val query = new MQuery("C_Order")
+      query.addRestriction("C_DocTypeTarget_ID", MQuery.EQUAL, "1")
+      query.addRestriction("Name", MQuery.LIKE, "%Acme%")
+      val where = validate(tab, query)
+      assert(query.getColumnName(0) == "C_DocTypeTarget_ID", where)
+      assert(query.getColumnName(1) == "Name", where)
+      assert(where == "(C_DocTypeTarget_ID='1' AND Name LIKE '%Acme%')", where)
     }
   }
 

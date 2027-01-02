@@ -781,21 +781,26 @@ public class GridTab implements DataStatusListener, Evaluatee, Serializable
 		}
 		//	OK - Query is valid
 
+		boolean findAdvRestriction = query.isFindAdvRestriction(0);
+
 		//	Zooms to the same Window (Parents, ..)
 		String refColName = null;
-		if (colName.equals("R_RequestRelated_ID"))
-			refColName = "R_Request_ID";
-		else if (colName.startsWith("C_DocType"))
-			refColName = "C_DocType_ID";
-		if (refColName != null)
+		if (!findAdvRestriction)
 		{
-			query.setColumnName(0, refColName);
-			if (getField(refColName) != null)
+			if (colName.equals("R_RequestRelated_ID"))
+				refColName = "R_Request_ID";
+			else if (colName.startsWith("C_DocType"))
+				refColName = "C_DocType_ID";
+			if (refColName != null)
 			{
-				log.fine("Column " + colName + " replaced with synonym " + refColName);
-				return query.getWhereClause();
+				query.setColumnName(0, refColName);
+				if (getField(refColName) != null)
+				{
+					log.fine("Column " + colName + " replaced with synonym " + refColName);
+					return query.getWhereClause();
+				}
+				refColName = null;
 			}
-			refColName = null;
 		}
 
 		//	Simple Query.
@@ -805,38 +810,42 @@ public class GridTab implements DataStatusListener, Evaluatee, Serializable
 			return query.getWhereClause();
 		}
 
-		//	Find Reference Column e.g. BillTo_ID -> C_BPartner_Location_ID
-		String sql = "SELECT cc.ColumnName "
-			+ "FROM AD_Column c"
-			+ " INNER JOIN AD_Ref_Table r ON (c.AD_Reference_Value_ID=r.AD_Reference_ID)"
-			+ " INNER JOIN AD_Column cc ON (r.AD_Key=cc.AD_Column_ID) "
-			+ "WHERE c.AD_Reference_ID IN (18,30)" 	//	Table/Search
-			+ " AND c.ColumnName=?";
-		try
+		String sql = null;
+		if (!findAdvRestriction)
 		{
-			PreparedStatement pstmt = DB.prepareStatement(sql, null);
-			pstmt.setString(1, colName);
-			ResultSet rs = pstmt.executeQuery();
-			if (rs.next())
-				refColName = rs.getString(1);
-			rs.close();
-			pstmt.close();
-		}
-		catch (SQLException e)
-		{
-			log.log(Level.SEVERE, "(ref) - Column=" + colName, e);
-			return query.getWhereClause();
-		}
-		//	Reference Column found
-		if (refColName != null)
-		{
-			query.setColumnName(0, refColName);
-			if (getField(refColName) != null)
+			//	Find Reference Column e.g. BillTo_ID -> C_BPartner_Location_ID
+			sql = "SELECT cc.ColumnName "
+				+ "FROM AD_Column c"
+				+ " INNER JOIN AD_Ref_Table r ON (c.AD_Reference_Value_ID=r.AD_Reference_ID)"
+				+ " INNER JOIN AD_Column cc ON (r.AD_Key=cc.AD_Column_ID) "
+				+ "WHERE c.AD_Reference_ID IN (18,30)" 	//	Table/Search
+				+ " AND c.ColumnName=?";
+			try
 			{
-				log.fine("Column " + colName + " replaced with " + refColName);
+				PreparedStatement pstmt = DB.prepareStatement(sql, null);
+				pstmt.setString(1, colName);
+				ResultSet rs = pstmt.executeQuery();
+				if (rs.next())
+					refColName = rs.getString(1);
+				rs.close();
+				pstmt.close();
+			}
+			catch (SQLException e)
+			{
+				log.log(Level.SEVERE, "(ref) - Column=" + colName, e);
 				return query.getWhereClause();
 			}
-			colName = refColName;
+			//	Reference Column found
+			if (refColName != null)
+			{
+				query.setColumnName(0, refColName);
+				if (getField(refColName) != null)
+				{
+					log.fine("Column " + colName + " replaced with " + refColName);
+					return query.getWhereClause();
+				}
+				colName = refColName;
+			}
 		}
 
 		//	Column NOT in Tab - create EXISTS subquery

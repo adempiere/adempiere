@@ -789,6 +789,7 @@ public class MQuery implements Serializable
 	public static void applyFindAdvRequest (MQuery query, Function<String, String> parameter,
 		Collection<String> allowedColumns, boolean upperCaseSimpleFind)
 	{
+		int firstNewRestriction = query.getRestrictionCount();
 		String txtSQL = parameter.apply("txtSQL");
 		if ("FIND".equals(txtSQL))
 		{
@@ -800,6 +801,8 @@ public class MQuery implements Serializable
 				s_log.warning("Ignoring a non-FIND txtSQL parameter; only structured FindAdv clauses are applied");
 			applyStructuredFindClauses(query, parameter, allowedColumns);
 		}
+		for (int i = firstNewRestriction; i < query.m_list.size(); i++)
+			((Restriction)query.m_list.get(i)).findAdvCreated = true;
 	}   //  applyFindAdvRequest
 	public boolean isNewRecordQuery()
 	{
@@ -1011,6 +1014,18 @@ public class MQuery implements Serializable
 	{
 		return m_list.size();
 	}	//	getRestrictionCount
+
+	/**
+	 *  	Is this restriction created by the FindAdv request helper?
+	 *  	@param index restriction index
+	 *  	@return true only for restrictions added by applyFindAdvRequest
+	 */
+	public boolean isFindAdvRestriction (int index)
+	{
+		if (index < 0 || index >= m_list.size())
+			return false;
+		return ((Restriction)m_list.get(index)).findAdvCreated;
+	}	//	isFindAdvRestriction
 
 	/**
 	 * 	Is Query Active
@@ -1423,6 +1438,8 @@ class Restriction  implements Serializable
 	//	BR [ 237 ]
 	/**	Original Parameter	*/
 	protected boolean	orignalClause = false;
+	/** FindAdv request origin; prevents GridTab synonym rewriting. */
+	protected boolean	findAdvCreated = false;
 
 	/**
 	 * 	Qualify a column name with the table name
