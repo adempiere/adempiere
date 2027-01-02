@@ -509,7 +509,7 @@ class ValidatePaySelectionLineDocumentDefaults
     schedule.setC_Invoice_ID(invoice.getC_Invoice_ID)
     schedule.setDueDate(new Timestamp(calendar.getTimeInMillis))
     schedule.setDiscountDate(invoice.getDateInvoiced)
-    schedule.setDueAmt(invoice.getGrandTotal)
+    schedule.setDueAmt(invoice.getGrandTotal())
     schedule.setDiscountAmt(BigDecimal.ZERO)
     schedule.saveEx(trxName)
     schedule.load(trxName)
@@ -619,12 +619,12 @@ class ValidatePaySelectionLineDocumentDefaults
           " AND i.C_BPartner_ID NOT IN (SELECT C_BPartner_ID FROM C_BP_BankAccount WHERE IsActive='Y')" +
           " ORDER BY i.C_Invoice_ID",
         Env.getAD_Client_ID(Context))
-      assume(invoiceId > 0, "no committed invoice of a partner without a bank account")
+      assert(invoiceId > 0, "no committed invoice of a partner without a bank account")
       //	The row starts with the dictionary default S (Check), which pays through no
       //	account, so the invoice's own rule is put on the row: the tender under test is
       //	the invoice's, and the only reason left to clear the account is the partner.
       val docRule = committedDocRule("C_Invoice", invoiceId)
-      assume(docRule != null, "the committed invoice must carry a payment rule")
+      assert(docRule != null, "the committed invoice must carry a payment rule")
       tab.setValue(I_C_PaySelectionLine.COLUMNNAME_PaymentRule, docRule)
       When("the invoice callout runs on that row")
       val error = runQuietly(
@@ -653,12 +653,12 @@ class ValidatePaySelectionLineDocumentDefaults
       line.setC_BP_BankAccount_ID(accounts.get(0).getC_BP_BankAccount_ID)
       And("an invoice of a partner owning no account at all")
       val withoutAccount = partnerWithNoAccountYet
-      assume(withoutAccount != null, "no active partner without a bank account in this client")
+      assert(withoutAccount != null, "no active partner without a bank account in this client")
       val invoice = newApInvoice(withoutAccount, new BigDecimal("80.00"),
         X_C_Invoice.PAYMENTRULE_DirectDeposit)
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -689,11 +689,11 @@ class ValidatePaySelectionLineDocumentDefaults
           " AND o.C_BPartner_ID NOT IN (SELECT C_BPartner_ID FROM C_BP_BankAccount WHERE IsActive='Y')" +
           " ORDER BY o.C_Order_ID",
         Env.getAD_Client_ID(Context))
-      assume(orderId > 0, "no committed order of a partner without a bank account")
+      assert(orderId > 0, "no committed order of a partner without a bank account")
       //	The row starts with the dictionary default S (Check), so the order's own rule is
       //	put on the row: the tender under test is the order's, not that default.
       val docRule = committedDocRule("C_Order", orderId)
-      assume(docRule != null, "the committed order must carry a payment rule")
+      assert(docRule != null, "the committed order must carry a payment rule")
       tab.setValue(I_C_PaySelectionLine.COLUMNNAME_PaymentRule, docRule)
       When("the order callout runs on that row")
       val error = runQuietly(
@@ -717,7 +717,7 @@ class ValidatePaySelectionLineDocumentDefaults
       line.setC_BP_BankAccount_ID(accounts.get(0).getC_BP_BankAccount_ID)
       And("a purchase order of a partner owning no account at all")
       val withoutAccount = partnerWithNoAccountYet
-      assume(withoutAccount != null, "no active partner without a bank account in this client")
+      assert(withoutAccount != null, "no active partner without a bank account in this client")
       val order = newApOrder(withoutAccount, new BigDecimal("60.00"),
         X_C_Order.PAYMENTRULE_OnCredit)
       When("the line is linked to that order")
@@ -739,7 +739,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("F4 setInvoice sees a bank account saved in the same transaction") {
       Given("a vendor owning no bank account at all")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       assert(accountsOf(vendor).isEmpty,
         "the lookup must start with no committed account for this vendor")
       And("an invoice of that vendor")
@@ -751,7 +751,7 @@ class ValidatePaySelectionLineDocumentDefaults
         use = X_C_BP_BankAccount.BPBANKACCTUSE_DirectDeposit)
       When("the pay selection line is linked to that invoice")
       val line = lineWithNoRule()
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -765,7 +765,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("F4 setOrder sees a bank account saved in the same transaction") {
       Given("a vendor owning no bank account at all, and an order of its own")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       assert(accountsOf(vendor).isEmpty,
         "the lookup must start with no committed account for this vendor")
       val order = newApOrder(vendor, new BigDecimal("60.00"),
@@ -802,7 +802,7 @@ class ValidatePaySelectionLineDocumentDefaults
       assert(line.getPaymentRule == null,
         "the line payment rule must start empty so the copy is observable")
       When("the line is linked to that invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -855,10 +855,10 @@ class ValidatePaySelectionLineDocumentDefaults
         "SELECT i.C_Invoice_ID FROM C_Invoice_v i WHERE i.C_BPartner_ID=?" +
           " AND i.DocStatus='CO' ORDER BY i.C_Invoice_ID",
         vendor.getC_BPartner_ID)
-      assume(invoiceId > 0, "no committed invoice of a partner owning a bank account")
+      assert(invoiceId > 0, "no committed invoice of a partner owning a bank account")
       val docRule = committedDocRule("C_Invoice", invoiceId)
-      assume(docRule != null, "the committed invoice must carry a payment rule")
-      assume(!eligibleFor(accounts.iterator.next, docRule),
+      assert(docRule != null, "the committed invoice must carry a payment rule")
+      assert(!eligibleFor(accounts.iterator.next, docRule),
         "this guard needs a tender that pays through no account, rule " + docRule)
       //	The row starts with the dictionary default, so the invoice's rule is put on it:
       //	the tender under test is the invoice's.
@@ -902,7 +902,7 @@ class ValidatePaySelectionLineDocumentDefaults
         X_C_Invoice.PAYMENTRULE_DirectDeposit)
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -968,7 +968,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("S9 setInvoice selects the ACH account, not the first account") {
       Given("a partner owning no account at all")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       And("a non ACH account created first, so it is the first one found")
       val ineligible = newAccountInTrx(vendor, "s9off",
         isACH = false, use = X_C_BP_BankAccount.BPBANKACCTUSE_None)
@@ -983,10 +983,12 @@ class ValidatePaySelectionLineDocumentDefaults
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
       val line = lineWithNoRule()
-      val openAmt = invoice.getGrandTotal
-      runQuietly(
+      val openAmt = invoice.getGrandTotal()
+      val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
+      Then("no non-fatal exception is raised")
+      assert(error.isEmpty, "setInvoice must not raise")
       Then("the ACH account is the one on the line")
       assert(line.getC_BP_BankAccount_ID == eligible.getC_BP_BankAccount_ID,
         "a direct deposit must select the ACH account, not the first active account")
@@ -995,7 +997,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("S9 setOrder selects the ACH account, not the first account") {
       Given("a partner owning no account at all")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       And("an account usable for nothing, created first")
       val ineligible = newAccountInTrx(vendor, "s9o2",
         isACH = false, use = X_C_BP_BankAccount.BPBANKACCTUSE_None)
@@ -1010,8 +1012,10 @@ class ValidatePaySelectionLineDocumentDefaults
       When("the line is linked to that order")
       val line = lineWithNoRule()
       val openAmt = new BigDecimal("60.00")
-      runQuietly(line.setOrder(order.getC_Order_ID, openAmt, openAmt, openAmt,
+      val error = runQuietly(line.setOrder(order.getC_Order_ID, openAmt, openAmt, openAmt,
         BigDecimal.ZERO))
+      Then("no non-fatal exception is raised")
+      assert(error.isEmpty, "setOrder must not raise")
       Then("the ACH account is the one on the line")
       assert(line.getC_BP_BankAccount_ID == eligible.getC_BP_BankAccount_ID,
         "a direct debit must select the ACH account, not the first active account")
@@ -1020,7 +1024,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("S9 a payment rule that is not direct assigns no account") {
       Given("a partner owning no account at all, and an ACH account usable for both")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       val eligible = newAccountInTrx(vendor, "s9both", isACH = true,
         use = X_C_BP_BankAccount.BPBANKACCTUSE_Both)
       assert(eligibleFor(eligible, X_C_Order.PAYMENTRULE_DirectDeposit),
@@ -1031,10 +1035,12 @@ class ValidatePaySelectionLineDocumentDefaults
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
       val line = lineWithNoRule()
-      val openAmt = invoice.getGrandTotal
-      runQuietly(
+      val openAmt = invoice.getGrandTotal()
+      val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
+      Then("no non-fatal exception is raised")
+      assert(error.isEmpty, "setInvoice must not raise")
       Then("no account is assigned, because a check is not paid through one")
       assert(line.getC_BP_BankAccount_ID == 0,
         "only direct deposit and direct debit may auto assign an account, as in MPaySelectionCheck")
@@ -1046,7 +1052,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("S10 the selection is deterministic when several accounts are eligible") {
       Given("a partner owning no account at all")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       And("two ACH direct deposit accounts")
       val first = newAccountInTrx(vendor, "s10a", isACH = true,
         use = X_C_BP_BankAccount.BPBANKACCTUSE_DirectDeposit)
@@ -1058,13 +1064,16 @@ class ValidatePaySelectionLineDocumentDefaults
         X_C_Invoice.PAYMENTRULE_DirectDeposit)
       val schedule = newApPaySchedule(invoice)
       When("two separate lines are linked to that same invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val a = lineWithNoRule()
       val b = lineWithNoRule()
-      runQuietly(a.setInvoice(invoice.getC_Invoice_ID,
+      val aError = runQuietly(a.setInvoice(invoice.getC_Invoice_ID,
         schedule.getC_InvoicePaySchedule_ID, false, openAmt, openAmt, BigDecimal.ZERO))
-      runQuietly(b.setInvoice(invoice.getC_Invoice_ID,
+      val bError = runQuietly(b.setInvoice(invoice.getC_Invoice_ID,
         schedule.getC_InvoicePaySchedule_ID, false, openAmt, openAmt, BigDecimal.ZERO))
+      Then("no non-fatal exception is raised")
+      assert(aError.isEmpty, "setInvoice must not raise for the first line")
+      assert(bError.isEmpty, "setInvoice must not raise for the second line")
       Then("both lines resolve the same account")
       assert(a.getC_BP_BankAccount_ID == b.getC_BP_BankAccount_ID,
         "MBPBankAccount.getByPartner sets no ORDER BY, so the selection must be ordered here")
@@ -1076,7 +1085,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("S11 a payroll account is not used for a line that is not payroll") {
       Given("a partner owning no account at all")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       And("a payroll account created first, eligible for direct deposit")
       val payroll = newAccountInTrx(vendor, "s11pay", isACH = true,
         use = X_C_BP_BankAccount.BPBANKACCTUSE_DirectDeposit, payroll = true)
@@ -1093,10 +1102,12 @@ class ValidatePaySelectionLineDocumentDefaults
       val line = lineWithNoRule()
       assert(line.getHR_Movement_ID == 0,
         "the line must not be a payroll line for this guard to mean anything")
-      val openAmt = invoice.getGrandTotal
-      runQuietly(
+      val openAmt = invoice.getGrandTotal()
+      val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
+      Then("no non-fatal exception is raised")
+      assert(error.isEmpty, "setInvoice must not raise")
       Then("the regular account is selected, not the payroll account")
       assert(line.getC_BP_BankAccount_ID == regular.getC_BP_BankAccount_ID,
         "a payroll account must not pay an ordinary supplier, as MPaySelectionCheck already requires")
@@ -1105,7 +1116,7 @@ class ValidatePaySelectionLineDocumentDefaults
     Scenario("S12 a payroll line is paid through a payroll account, not an ordinary one") {
       Given("a partner owning an ordinary direct deposit account and, after it, a payroll one")
       val vendor = partnerWithNoAccountYet
-      assume(vendor != null, "no active partner without a bank account in this client")
+      assert(vendor != null, "no active partner without a bank account in this client")
       val regular = newAccountInTrx(vendor, "s12reg", isACH = true,
         use = X_C_BP_BankAccount.BPBANKACCTUSE_DirectDeposit)
       val payroll = newAccountInTrx(vendor, "s12pay", isACH = true,

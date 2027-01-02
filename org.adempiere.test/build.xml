@@ -115,8 +115,25 @@
 
   <path id="scala.app.path">
     <pathelement path="${scala.app.classes}"/>
+    <!-- Keep ZK classes available even when scala.app.classes is overridden.
+         The scala-java-classes probe also requires ZoomCommand on scala.app.path;
+         if the override omits it, build zkwebui or include those classes in the
+         scala.app.classes override. -->
+    <pathelement location="${basedir}/../zkwebui/WEB-INF/classes"/>
     <fileset dir="${basedir}/../tools/lib" includes="*.jar" erroronmissingdir="false">
       <exclude name="glassfish.jar"/>
+    </fileset>
+    <fileset dir="${basedir}/../zkwebui/WEB-INF/lib" includes="*.jar" erroronmissingdir="false">
+      <exclude name="*-sources.jar"/>
+    </fileset>
+    <fileset dir="${basedir}/../tools/lib/junit" erroronmissingdir="false">
+      <include name="mockito-core-*.jar"/>
+      <include name="mockito-inline-*.jar"/>
+      <include name="byte-buddy-*.jar"/>
+      <include name="byte-buddy-agent-*.jar"/>
+      <include name="objenesis-*.jar"/>
+      <exclude name="*-sources.jar"/>
+      <exclude name="*-javadoc.jar"/>
     </fileset>
     <!-- Legacy support jars hold model validators registered in ad_modelvalidator
          that the ant module chain does not build; Login.batchLogin fails without
@@ -148,6 +165,11 @@
       <not><available classname="org.compiere.model.MProduct" classpath="${scala.app.classes}"/></not>
     </condition>
     <fail if="scala.app.classes.missing" message="scala.app.classes not found: ${scala.app.classes}${line.separator}Run the java build first (ant -f utils_dev/build.xml jar) or point -Dscala.app.classes to a compiled tree."/>
+    <!-- ZoomCommand is another zkwebui class required on the full app path. -->
+    <condition property="scala.zoom.classes.missing">
+      <not><available classname="org.adempiere.webui.component.ZoomCommand" classpathref="scala.app.path"/></not>
+    </condition>
+    <fail if="scala.zoom.classes.missing" message="org.adempiere.webui.component.ZoomCommand not found on scala.app.path: ${scala.app.classes}${line.separator}Build zkwebui (ant -f zkwebui/build.xml compile) or include the zkwebui classes in the scala.app.classes override."/>
     <!-- ad_modelvalidator row 50027 registers org.eevolution.model.FreightModelValidator,
          whose superclass org.eevolution.freight.model.validator.Freight lives in the
          org.eevolution.freight module (outside the utils_dev jar chain). Login.batchLogin
