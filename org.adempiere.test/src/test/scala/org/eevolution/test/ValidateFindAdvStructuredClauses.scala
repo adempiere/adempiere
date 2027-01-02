@@ -87,6 +87,26 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
     tab
   }
 
+  /** Build a tab with a displayed virtual Name and a hidden Value field. */
+  private def virtualColumnTab(): GridTab = {
+    val tab = validationTab()
+    val fieldsField = classOf[GridTable].getDeclaredField("m_fields")
+    fieldsField.setAccessible(true)
+    val fields = fieldsField.get(tab.getMTable).asInstanceOf[java.util.ArrayList[GridField]]
+    def addField(column: String, columnSQL: String, displayed: Boolean): Unit = {
+      val fieldVO = GridFieldVO.createStdField(new Properties(), 0, 0, 0, 0, false, true, true)
+      fieldVO.ColumnName = column
+      fieldVO.ColumnSQL = columnSQL
+      fieldVO.displayType = 0
+      fieldVO.AD_Reference_Value_ID = 0
+      fieldVO.IsDisplayed = displayed
+      fields.add(new GridField(fieldVO))
+    }
+    addField("Name", "UPPER(Name)", true)
+    addField("Value", "UPPER(Value)", false)
+    tab
+  }
+
   private def validate(tab: GridTab, query: MQuery): String = {
     val method = classOf[GridTab].getDeclaredMethod("validateQuery", classOf[MQuery])
     method.setAccessible(true)
@@ -792,6 +812,14 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
   private def read(source: String): String =
     Files.readString(repoRoot.resolve(source), StandardCharsets.UTF_8)
 
+  private def javaMethodBody(source: String, signature: String): String = {
+    val start = source.indexOf(signature)
+    assert(start >= 0, s"$signature was not found")
+    val end = source.indexOf("\n\t}", start)
+    assert(end > start, s"the end of $signature was not found")
+    source.substring(start, end)
+  }
+
   Feature("No servlet feeds request text to a raw restriction or renders the free SQL textarea") {
 
     val windows = List(
@@ -821,6 +849,82 @@ class ValidateFindAdvStructuredClauses extends AnyFeatureSpec with GivenWhenThen
         assert(text.contains("findField0"), s"$source does not submit structured clauses")
         assert(text.contains("findLogic"), s"$source does not submit clause logic")
         assert(!text.contains("orOption"), s"$source still offers OR logic")
+      }
+    }
+  }
+
+  Feature("Simple FIND and structured FindAdv use separate virtual-column allowlists") {
+
+    Scenario("a displayed virtual column keeps its base name only for simple FIND") {
+      val tab = virtualColumnTab()
+      val displayed = tab.getField(0)
+      val hidden = tab.getField(1)
+      assert(displayed.isDisplayed() && !hidden.isDisplayed())
+      assert(displayed.getColumnName == "Name")
+      assert(displayed.getColumnSQL(false) == "UPPER(Name)")
+      assert(displayed.getColumnName != displayed.getColumnSQL(false))
+
+      def rejected(params: Map[String, String], columns: java.util.Collection[String]): Unit = {
+        val query = new MQuery("C_BPartner")
+        intercept[IllegalArgumentException] {
+          MQuery.applyFindAdvRequest(query, parameterLookup(params), columns, false)
+        }
+        assert(query.getRestrictionCount == 0)
+        assert(boundParameters(query).isEmpty)
+      }
+
+      val simpleParams = Map("txtSQL" -> "FIND", "txtName" -> "Acme")
+      val simple = new MQuery("C_BPartner")
+      MQuery.applyFindAdvRequest(simple, parameterLookup(simpleParams),
+        java.util.Arrays.asList(displayed.getColumnName()), false)
+      assert(simple.getRestrictionCount == 1)
+      assert(simple.getColumnName(0) == "Name")
+      assert(simple.getOperator(0) == MQuery.LIKE)
+      assert(simple.getBoundWhereClause(false).getSql == "(Name LIKE ?)")
+      assert(boundParameters(simple) == Vector("Acme"))
+
+      val mobile = new MQuery("C_BPartner")
+      MQuery.applyFindAdvRequest(mobile, parameterLookup(simpleParams),
+        java.util.Arrays.asList(displayed.getColumnName()), true)
+      assert(mobile.getColumnName(0) == "UPPER(Name)")
+      assert(boundParameters(mobile) == Vector("%ACME%"))
+
+      val structuredParams = Map(
+        "findField0" -> displayed.getColumnSQL(false),
+        "findOperator0" -> "LIKE", "findValue0" -> "acme")
+      val structured = new MQuery("C_BPartner")
+      MQuery.applyFindAdvRequest(structured, parameterLookup(structuredParams),
+        java.util.Arrays.asList(displayed.getColumnSQL(false)), false)
+      assert(structured.getRestrictionCount == 1)
+      assert(structured.getColumnName(0) == "UPPER(Name)")
+      assert(structured.getOperator(0) == MQuery.LIKE)
+      assert(structured.getBoundWhereClause(false).getSql.contains("UPPER(Name) LIKE ?"))
+      assert(boundParameters(structured) == Vector("acme"))
+
+      rejected(Map(
+        "findField0" -> "Name", "findOperator0" -> "LIKE", "findValue0" -> "acme"),
+        java.util.Arrays.asList(displayed.getColumnSQL(false)))
+      rejected(Map("txtSQL" -> "FIND", "txtValue" -> "100"),
+        java.util.Arrays.asList(displayed.getColumnName()))
+      rejected(Map(
+        "findField0" -> hidden.getColumnSQL(false),
+        "findOperator0" -> "LIKE", "findValue0" -> "100"),
+        java.util.Arrays.asList(displayed.getColumnSQL(false)))
+
+      List(
+        "org.compiere.mobile/WEB-INF/src/org/compiere/mobile/WWindow.java",
+        "serverApps/src/main/servlet/org/compiere/www/WWindow.java").foreach { source =>
+        val text = read(source)
+        val simpleBody = javaMethodBody(text,
+          "private static java.util.Set<String> findAllowedColumns(GridTab tab)")
+        assert(simpleBody.contains("if (field.isDisplayed())"))
+        assert(simpleBody.contains("allowed.add(field.getColumnName());"))
+        val structuredBody = javaMethodBody(text,
+          "private static java.util.Set<String> findAdvAllowedColumns(GridTab tab)")
+        assert(structuredBody.contains("if (field.isDisplayed())"))
+        assert(structuredBody.contains("allowed.add(field.getColumnSQL(false));"))
+        assert(text.contains("? findAllowedColumns(ws.curTab)"))
+        assert(text.contains(": findAdvAllowedColumns(ws.curTab)"))
       }
     }
   }

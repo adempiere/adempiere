@@ -597,8 +597,11 @@ public class WWindow extends HttpServlet
 				boolean valid = true;
 				try
 				{
+					java.util.Set<String> allowedColumns = "FIND".equals(txtSQL)
+						? findAllowedColumns(ws.curTab)
+						: findAdvAllowedColumns(ws.curTab);
 					MQuery.applyFindAdvRequest(query, name -> WebUtil.getParameter(request, name),
-						findAdvAllowedColumns(ws.curTab), false);
+						allowedColumns, false);
 				}
 				catch (IllegalArgumentException e)
 				{
@@ -616,6 +619,26 @@ public class WWindow extends HttpServlet
 		}
 		return true;
 	}   //  executeCommand
+
+	/**
+	 *  The columns a simple FIND search may name: the `getColumnName()` of every
+	 *  displayed field of the tab.
+	 *  @param tab current tab
+	 *  @return allowed base column names
+	 */
+	private static java.util.Set<String> findAllowedColumns(GridTab tab)
+	{
+		java.util.Set<String> allowed = new java.util.HashSet<String>();
+		if (tab == null)
+			return allowed;
+		for (int i = 0; i < tab.getFieldCount(); i++)
+		{
+			GridField field = tab.getField(i);
+			if (field.isDisplayed())
+				allowed.add(field.getColumnName());
+		}
+		return allowed;
+	}
 
 	/**
 	 *  The columns a FindAdv clause may name: the `getColumnSQL(false)` of every
