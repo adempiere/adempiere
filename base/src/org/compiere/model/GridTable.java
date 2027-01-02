@@ -211,6 +211,8 @@ public class GridTable extends AbstractTableModel
 	private ArrayList<GridField>	m_fields = new ArrayList<GridField>(30);
 	private ArrayList<Object>	m_parameterSELECT = new ArrayList<Object>(5);
 	private ArrayList<Object>	m_parameterWHERE = new ArrayList<Object>(5);
+	private ArrayList<Boolean>	m_parameterSELECTFindAdv = new ArrayList<Boolean>(5);
+	private ArrayList<Boolean>	m_parameterWHEREFindAdv = new ArrayList<Boolean>(5);
 
 	/** Complete SQL statement          */
 	private String 		        m_SQL;
@@ -532,10 +534,15 @@ public class GridTable extends AbstractTableModel
 	 */
 	public void setParameterSELECT (int index, Object parameter)
 	{
-		if (index >= m_parameterSELECT.size())
-			m_parameterSELECT.add(parameter);
-		else
-			m_parameterSELECT.set(index, parameter);
+		setParameterSELECT(index, parameter, false);
+	}	//	setParameterSELECT
+
+	/**
+	 *	Set a SELECT parameter and identify whether it belongs to a FindAdv bound query.
+	 */
+	public void setParameterSELECT (int index, Object parameter, boolean findAdv)
+	{
+		setParameterAt(m_parameterSELECT, m_parameterSELECTFindAdv, index, parameter, findAdv);
 	}	//	setParameterSELECT
 
 	/**
@@ -546,11 +553,45 @@ public class GridTable extends AbstractTableModel
 	 */
 	public void setParameterWHERE (int index, Object parameter)
 	{
-		if (index >= m_parameterWHERE.size())
-			m_parameterWHERE.add(parameter);
-		else
-			m_parameterWHERE.set(index, parameter);
+		setParameterWHERE(index, parameter, false);
 	}	//	setParameterWHERE
+
+	/**
+	 *	Set a WHERE parameter and identify whether it belongs to a FindAdv bound query.
+	 */
+	public void setParameterWHERE (int index, Object parameter, boolean findAdv)
+	{
+		setParameterAt(m_parameterWHERE, m_parameterWHEREFindAdv, index, parameter, findAdv);
+	}	//	setParameterWHERE
+
+	/** Store a value and its FindAdv marker, retaining the existing index convention. */
+	private int setParameterAt (ArrayList<Object> parameters, ArrayList<Boolean> findAdvParameters,
+		int index, Object parameter, boolean findAdv)
+	{
+		int actualIndex = index;
+		if (index >= parameters.size())
+		{
+			actualIndex = parameters.size();
+			parameters.add(parameter);
+		}
+		else
+			parameters.set(index, parameter);
+		while (findAdvParameters.size() <= actualIndex)
+			findAdvParameters.add(Boolean.FALSE);
+		findAdvParameters.set(actualIndex, Boolean.valueOf(findAdv));
+		return actualIndex;
+	}	//	setParameterAt
+
+	/**
+	 *	Clear where-clause parameters before installing a new bound query.
+	 */
+	public void clearParameterWHERE ()
+	{
+		if (m_parameterWHERE != null)
+			m_parameterWHERE.clear();
+		if (m_parameterWHEREFindAdv != null)
+			m_parameterWHEREFindAdv.clear();
+	}	//	clearParameterWHERE
 
 
 	/**
@@ -603,6 +644,15 @@ public class GridTable extends AbstractTableModel
 	 *	@param maxRows maximum number of rows or 0 for all
 	 *	@return true if success
 	 */
+	/**
+	 *	Statement factory kept separate so the real loader can be exercised with
+	 *	a stub in tests; production delegates to the existing DB facade.
+	 */
+	protected PreparedStatement prepareGridStatement (String sql, String trxName)
+	{
+		return DB.prepareStatement(sql, trxName);
+	}	//	prepareGridStatement
+
 	public boolean open (int maxRows)
 	{
 		log.info("MaxRows=" + maxRows);
@@ -630,6 +680,12 @@ public class GridTable extends AbstractTableModel
 		//	Start Loading
 		m_loader = new Loader();
 		m_rowCount = m_loader.open(maxRows);
+		if (m_rowCount < 0)
+		{
+			// A FindAdv binding failure must not expose a partially bound result set.
+			m_loader.close();
+			return false;
+		}
 		if (m_virtual)
 		{
 			m_buffer = null;
@@ -810,6 +866,12 @@ public class GridTable extends AbstractTableModel
 		m_parameterSELECT = null;
 		m_parameterWHERE.clear();
 		m_parameterWHERE = null;
+		if (m_parameterSELECTFindAdv != null)
+			m_parameterSELECTFindAdv.clear();
+		m_parameterSELECTFindAdv = null;
+		if (m_parameterWHEREFindAdv != null)
+			m_parameterWHEREFindAdv.clear();
+		m_parameterWHEREFindAdv = null;
 		//  clear data arrays
 		m_buffer = null;
 		m_virtualBuffer = null;
@@ -2974,6 +3036,8 @@ public class GridTable extends AbstractTableModel
 		m_onlyCurrentDays = onlyCurrentDays;
 		setSelectWhereClause(whereClause, onlyCurrentRows, m_onlyCurrentDays);
 		open(m_maxRows);
+		if (m_rowCount < 0)
+			return false;
 		//  Info
 		m_rowData = null;
 		m_changed = false;
@@ -3430,8 +3494,9 @@ public class GridTable extends AbstractTableModel
 			ResultSet rs = null;			
 			try
 			{
-				pstmt = DB.prepareStatement(m_SQL_Count, null);
-				setParameter (pstmt, true);
+				pstmt = GridTable.this.prepareGridStatement(m_SQL_Count, null);
+				if (!setParameter (pstmt, true))
+					return -1;
 				rs = pstmt.executeQuery();
 				if (rs.next())
 					rows = rs.getInt(1);
@@ -3460,7 +3525,7 @@ public class GridTable extends AbstractTableModel
 			//	open Statement (closed by Loader.close)
 			try
 			{
-				m_pstmt = DB.prepareStatement(m_SQL, trxName);
+				m_pstmt = GridTable.this.prepareGridStatement(m_SQL, trxName);
 				if (maxRows > 0 && rows > maxRows)
 				{
 					m_pstmt.setMaxRows(maxRows);
@@ -3470,7 +3535,8 @@ public class GridTable extends AbstractTableModel
 				//ensure not all row is fectch into memory for virtual table
 				if (m_virtual)
 					m_pstmt.setFetchSize(100);
-				setParameter (m_pstmt, false);
+				if (!setParameter (m_pstmt, false))
+					return -1;
 				m_rs = m_pstmt.executeQuery();
 			}
 			catch (SQLException e)
@@ -3569,56 +3635,86 @@ public class GridTable extends AbstractTableModel
 		 *  @param pstmt prepared statement
 		 *  @param countSQL count
 		 */
-		private void setParameter (PreparedStatement pstmt, boolean countSQL)
+		private boolean isFindAdvParameter (ArrayList<Boolean> markers, int index)
+		{
+			return markers != null && index < markers.size()
+				&& Boolean.TRUE.equals(markers.get(index));
+		}	//	isFindAdvParameter
+
+		/** Whether this statement contains a parameter from the FindAdv bound channel. */
+		private boolean hasFindAdvParameters (boolean countSQL)
+		{
+			for (int i = 0; i < m_parameterWHERE.size(); i++)
+				if (isFindAdvParameter(m_parameterWHEREFindAdv, i))
+					return true;
+			if (!countSQL)
+				for (int i = 0; i < m_parameterSELECT.size(); i++)
+					if (isFindAdvParameter(m_parameterSELECTFindAdv, i))
+						return true;
+			return false;
+		}	//	hasFindAdvParameters
+
+		/**
+		 *	Bind values produced by MQuery. Only FindAdv-marked values use the
+		 *	typed DB facade; all other callers retain the legacy String fallback.
+		 */
+		private void setParameterValue (PreparedStatement pstmt, int pos, Object para, boolean findAdv)
+			throws SQLException
+		{
+			if (para == null)
+				return;
+			if (findAdv)
+				DB.setParameter(pstmt, pos, para);
+			else if (para instanceof Integer)
+				pstmt.setInt(pos, ((Integer)para).intValue());
+			else if (para instanceof BigDecimal)
+				pstmt.setBigDecimal(pos, (BigDecimal)para);
+			else
+				pstmt.setString(pos, para.toString());
+		}	//	setParameterValue
+
+		/**
+		 *	Return false when a FindAdv statement cannot be completely bound.
+		 *	The loader must not execute a statement with missing parameters.
+		 */
+		private boolean setParameter (PreparedStatement pstmt, boolean countSQL)
 		{
 			if (m_parameterSELECT.size() == 0 && m_parameterWHERE.size() == 0)
-				return;
+				return true;
+			boolean findAdvStatement = hasFindAdvParameters(countSQL);
 			try
 			{
 				int pos = 1;	//	position in Statement
-				//	Select Clause Parameters
+				//	Select Clause Parameters are not present in COUNT SQL
 				for (int i = 0; !countSQL && i < m_parameterSELECT.size(); i++)
 				{
 					Object para = m_parameterSELECT.get(i);
 					if (para != null)
-						log.fine("Select " + i + "=" + para);
-					//
-					if (para == null)
-						;
-					else if (para instanceof Integer)
 					{
-						Integer ii = (Integer)para;
-						pstmt.setInt (pos++, ii.intValue());
+						log.fine("Select " + i + "=" + para);
+						setParameterValue(pstmt, pos++, para,
+							isFindAdvParameter(m_parameterSELECTFindAdv, i));
 					}
-					else if (para instanceof BigDecimal)
-						pstmt.setBigDecimal (pos++, (BigDecimal)para);
-					else
-						pstmt.setString(pos++, para.toString());
 				}
 				//	Where Clause Parameters
 				for (int i = 0; i < m_parameterWHERE.size(); i++)
 				{
 					Object para = m_parameterWHERE.get(i);
 					if (para != null)
-						log.fine("Where " + i + "=" + para);
-					//
-					if (para == null)
-						;
-					else if (para instanceof Integer)
 					{
-						Integer ii = (Integer)para;
-						pstmt.setInt (pos++, ii.intValue());
+						log.fine("Where " + i + "=" + para);
+						setParameterValue(pstmt, pos++, para,
+							isFindAdvParameter(m_parameterWHEREFindAdv, i));
 					}
-					else if (para instanceof BigDecimal)
-						pstmt.setBigDecimal (pos++, (BigDecimal)para);
-					else
-						pstmt.setString(pos++, para.toString());
 				}
 			}
 			catch (SQLException e)
 			{
 				log.log(Level.SEVERE, "parameter", e);
+				// Preserve the legacy catch-and-continue behavior for non-FindAdv callers.
+				return !findAdvStatement;
 			}
+			return true;
 		}	//	setParameter
 
 	}	//	Loader

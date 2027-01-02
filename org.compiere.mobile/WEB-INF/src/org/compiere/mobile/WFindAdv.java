@@ -27,7 +27,6 @@ import org.adempiere.legacy.apache.ecs.xhtml.select;
 import org.adempiere.legacy.apache.ecs.xhtml.span;
 import org.adempiere.legacy.apache.ecs.xhtml.table;
 import org.adempiere.legacy.apache.ecs.xhtml.td;
-import org.adempiere.legacy.apache.ecs.xhtml.textarea;
 import org.adempiere.legacy.apache.ecs.xhtml.tr;
 import org.compiere.model.GridField;
 import org.compiere.util.Msg;
@@ -256,7 +255,7 @@ private form createPageFind(HttpServletRequest request, HttpServletResponse resp
 
 private form createPageFindAdv (HttpServletRequest request, HttpServletResponse response, WWindowStatus ws) throws ServletException, IOException
 {    
-	form myForm = new form(MobileEnv.getBaseDirectory("/WWindow"), form.METHOD_POST, form.ENC_DEFAULT);
+	form myForm = new form(MobileEnv.getBaseDirectory("/WWindow"), form.METHOD_GET, form.ENC_DEFAULT);
 	myForm.setName("WForm");
 	
 	myForm.setOnSubmit("this.target=window.opener.name");
@@ -268,26 +267,33 @@ private form createPageFindAdv (HttpServletRequest request, HttpServletResponse 
 	
 	tr line=new tr();
 	
+	line.addElement(new td().addElement("Logic"));
 	line.addElement(new td().addElement("Field"));
 	line.addElement(new td().addElement("Operator"));
 	line.addElement(new td().addElement("Value"));
 	line.addElement(new td().addElement("To Value"));
 	table.addElement(line);
 	
-	select select=new select("cboField");
+	// Clause row 0: the indexed structured parameters findField0, findOperator0,
+	// findValue0 and findToValue0. "Add Clause" clones it; cloned rows also get a
+	// findLogic<N> select (AND). No free SQL text is ever submitted.
+	select select=new select("findField0");
+	select.setID("findField0");
 	int size = ws.curTab.getFieldCount();
 	for (int i = 0; i < size; i++)
 	{
 		GridField mField = ws.curTab.getField(i);
-		if (mField.isDisplayed()) { 
+		if (mField.isDisplayed()) {
 			select.addElement(new option(mField.getColumnSQL(false)).addElement(mField.getColumnSQL(false)));
 		}
 	}
-	
+
 	line=new tr();
+	line.setID("clauseRow0");
+	line.addElement(new td().addElement("&nbsp;"));
 	line.addElement(new td().addElement(select));
-	
-	select=new select("cboOperator",new option[]{
+
+	select=new select("findOperator0",new option[]{
 			new option(LIKE).addElement(LIKE),
 			new option(NOT_LIKE).addElement(NOT_LIKE),
 			new option(EQUAL).addElement(EQUAL),
@@ -298,35 +304,23 @@ private form createPageFindAdv (HttpServletRequest request, HttpServletResponse 
 			new option(LESS_EQUAL).addElement(LESS_EQUAL),
 			new option(BETWEEN).addElement(BETWEEN),
 	});
+	select.setID("findOperator0");
 	line.addElement(new td().addElement(select));
-	line.addElement(new td().addElement(new input("text","txtValue","%")));
-	line.addElement(new td().addElement(new input("text","txtToValue","")));
+	line.addElement(new td().addElement(new input("text","findValue0","%").setID("findValue0")));
+	line.addElement(new td().addElement(new input("text","findToValue0","").setID("findToValue0")));
 	table.addElement(line);
-	
+
 	line=new tr();
 	input cmd=new input("button","cmdAdd","Add Clause");
-	cmd.setOnClick("txtSQL.value+=cboField.value + ' ' + cboOperator.value + ' \\'' + txtValue.value + '\\'\\n'");
+	cmd.setOnClick("addFindAdvClause()");
 	line.addElement(new td().addElement(cmd));
-	
-	cmd=new input("button","cmdAnd","AND");
-	cmd.setOnClick("txtSQL.value+='AND' + '\\n'");
-	line.addElement(new td().addElement(cmd));
+	line.addElement(new td().addElement("Clauses are joined with AND"));
 	table.addElement(line);
-	
-	cmd=new input("button","cmdOr","OR");
-	cmd.setOnClick("txtSQL.value+='OR' + '\\n'");
-	line.addElement(new td().addElement(cmd));
-	table.addElement(line);
-	
-	line=new tr();
-	line.addElement(new td().addElement("SQL Clause"));
-	table.addElement(line);
-	
-	line=new tr();
-	line.addElement(new td().addElement(new textarea().setName("txtSQL").setStyle("width:100%")).setColSpan(4));
-	table.addElement(line);
-	
+
 	myForm.addElement(table);
+	myForm.addElement(new script("function addFindAdvClause() {\n  var form = document.WForm;\n  var n = 0;\n  while (form['findField' + n]) n++;\n  var row = document.getElementById('clauseRow0');\n  var clone = row.cloneNode(true);\n  var elements = clone.getElementsByTagName('*');\n  for (var i = 0; i < elements.length; i++) {\n    if (elements[i].name) elements[i].name = elements[i].name.replace(/\\d+$/, String(n));\n    if (elements[i].id) elements[i].id = elements[i].id.replace(/\\d+$/, String(n));\n  }\n  clone.id = 'clauseRow' + n;\n  var logicCell = clone.cells[0];\n  if (!logicCell.querySelector('select')) {\n    var logic = document.createElement('select');\n    logic.name = 'findLogic' + n;\n    logic.id = 'findLogic' + n;\n    var andOption = document.createElement('option');\n    andOption.value = 'AND'; andOption.text = 'AND';\n    logic.appendChild(andOption);\n    logicCell.appendChild(logic);\n  }\n  var remove = document.createElement('input');\n  remove.type = 'button';\n  remove.value = 'Remove';\n  remove.onclick = function() { removeFindAdvClause(this.parentNode.parentNode); };\n  logicCell.appendChild(remove);\n  row.parentNode.appendChild(clone);\n}\nfunction removeFindAdvClause(row) {\n  if (!row || row.id === 'clauseRow0') return;\n  row.parentNode.removeChild(row);\n  renumberFindAdvClauses();\n}\nfunction renumberFindAdvClauses() {\n  var rows = document.getElementsByTagName('tr');\n  var n = 0;\n  for (var i = 0; i < rows.length; i++) {\n    var row = rows[i];\n    if (!row.id || !row.id.match(/^clauseRow[0-9]+$/)) continue;\n    row.id = 'clauseRow' + n;\n    var elements = row.getElementsByTagName('*');\n    for (var j = 0; j < elements.length; j++) {\n      if (elements[j].name) elements[j].name = elements[j].name.replace(/[0-9]+$/, String(n));\n      if (elements[j].id) elements[j].id = elements[j].id.replace(/[0-9]+$/, String(n));\n    }\n    n++;\n  }\n}"));
+
+
 	
 	myForm.addElement(new br());
 	
@@ -337,7 +331,6 @@ private form createPageFindAdv (HttpServletRequest request, HttpServletResponse 
 	
 	cmd=new input("Submit","","  Submit");
 	cmd.setClass("submitbtn");
-	cmd.setOnClick("if (txtSQL.value.length==0) {alert('Input SQL clause before submit');return false}");
 	myForm.addElement(cmd);
 
 

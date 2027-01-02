@@ -227,34 +227,43 @@ public class WWindow extends HttpServlet
 			MobileUtil.createResponse (request, response, this, null, doc, false);
 			return;
 		}
-		else if ( !Util.isEmpty(strSQL))
+		// txtSQL only selects the simple FIND search; any other value is ignored.
+		// Structured findField<N> clauses are validated against the displayed fields
+		// of the tab. (doPost only runs executeSave, so FindAdv POSTs never reach here.)
+		else if ( !Util.isEmpty(strSQL) || !Util.isEmpty(MobileUtil.getParameter(request, "findField0")))
 		{
-			
-			MQuery query=new MQuery();
-			if ("FIND".equals(strSQL)) {
-					String value=MobileUtil.getParameter(request, "txtValue");
-					String docno=MobileUtil.getParameter(request, "txtDocumentNo");
-					String name=MobileUtil.getParameter(request, "txtName");
-					String desc=MobileUtil.getParameter(request, "txtDescription");
-
-					if (value!=null && value.length()!=0) query.addRestriction("UPPER(Value)", MQuery.LIKE, "%"+value.toUpperCase()+"%");
-					if (docno!=null && docno.length()!=0) query.addRestriction("UPPER(DocumentNo)", MQuery.LIKE, "%"+docno.toUpperCase()+"%");
-					if (name!=null && name.length()!=0) query.addRestriction("UPPER(Name)", MQuery.LIKE, "%"+name.toUpperCase()+"%");
-					if (desc!=null && desc.length()!=0) query.addRestriction("(UPPER(Description", MQuery.LIKE, "%"+desc.toUpperCase()+"%");
-			} else {
-				query.addRestriction(strSQL);
+			MQuery query = new MQuery();
+			boolean valid = true;
+			try
+			{
+				java.util.Set<String> allowedColumns = "FIND".equals(strSQL)
+					? findAllowedColumns(ws.curTab)
+					: findAdvAllowedColumns(ws.curTab);
+				MQuery.applyFindAdvRequest(query, name -> MobileUtil.getParameter(request, name),
+					allowedColumns, true);
+			}
+			catch (IllegalArgumentException invalidFindRequestException)
+			{
+				valid = false;
+			}
+			if (!valid || ((!"FIND".equals(strSQL) || !Util.isEmpty(MobileUtil.getParameter(request, "findField0"))) && !query.isActive()))
+			{
+				response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Invalid FindAdv request");
+				return;
 			}
 
-				ws.setRO(true);
-				ws.curTab.setSingleRow(false);
-				ws.curTab.setQuery(query);
-				ws.curTab.query(false);
-				ws.curTab.navigate(0);
-				doc = getMR_Form(request.getRequestURI(), wsc, ws, ws.curTab.getTabLevel() == 0);
-				MobileUtil.createResponse (request, response, this, null, doc, false);
-				return;
-			
+			ws.setRO(true);
+			ws.curTab.setSingleRow(false);
+			ws.curTab.setQuery(query);
+			ws.curTab.query(false);
+			ws.curTab.navigate(0);
+			doc = getMR_Form(request.getRequestURI(), wsc, ws, ws.curTab.getTabLevel() == 0);
+			MobileUtil.createResponse (request, response, this, null, doc, false);
+			return;
+
+
 		}
+
 		else if ("previous".equals(action))
 		{
 			int curTabLevel = ws.curTab.getTabLevel();
@@ -593,6 +602,46 @@ public class WWindow extends HttpServlet
 			
 		}
 	}   //  executeCommand
+
+	/**
+	 *  The columns a simple FIND search may name: the `getColumnName()` of every
+	 *  displayed field of the tab.
+	 *  @param tab current tab
+	 *  @return allowed base column names
+	 */
+	private static java.util.Set<String> findAllowedColumns(GridTab tab)
+	{
+		java.util.Set<String> allowed = new java.util.HashSet<String>();
+		if (tab == null)
+			return allowed;
+		for (int fieldIndex = 0; fieldIndex < tab.getFieldCount(); fieldIndex++)
+		{
+			GridField field = tab.getField(fieldIndex);
+			if (field.isDisplayed())
+				allowed.add(field.getColumnName());
+		}
+		return allowed;
+	}
+
+	/**
+	 *  The columns a FindAdv clause may name: the `getColumnSQL(false)` of every
+	 *  displayed field of the tab.
+	 *  @param tab current tab
+	 *  @return allowed column SQL values
+	 */
+	private static java.util.Set<String> findAdvAllowedColumns(GridTab tab)
+	{
+		java.util.Set<String> allowed = new java.util.HashSet<String>();
+		if (tab == null)
+			return allowed;
+		for (int i = 0; i < tab.getFieldCount(); i++)
+		{
+			GridField field = tab.getField(i);
+			if (field.isDisplayed())
+				allowed.add(field.getColumnSQL(false));
+		}
+		return allowed;
+	}
 
 	/**
 	 *  Execute Save
