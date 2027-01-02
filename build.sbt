@@ -49,6 +49,8 @@ libraryDependencies ++= Seq(
 libraryDependencies += "org.scalactic" %% "scalactic" % "3.2.10"
 libraryDependencies += "org.scalatest" %% "scalatest-core" % "3.2.10" % Test
 libraryDependencies += "org.scalatest" %% "scalatest-featurespec" % "3.2.10" % Test
+libraryDependencies += "org.mockito" % "mockito-core" % "3.6.0" % Test
+libraryDependencies += "org.mockito" % "mockito-inline" % "3.6.0" % Test
 Test / logBuffered := false
 
 assembly / assemblyJarName := "AdempiereTestSuite.jar"
@@ -65,6 +67,12 @@ Test / javaSource := baseDirectory.value / sourceDirectoryTest / "src" / "test" 
 
 Compile / scalaSource := baseDirectory.value / sourceDirectoryTest / "src" / "main" / "scala"
 Test / scalaSource := baseDirectory.value / sourceDirectoryTest / "src" / "test" / "scala"
+
+Test / unmanagedClasspath += baseDirectory.value / "zkwebui" / "WEB-INF" / "classes"
+Test / unmanagedJars ++= Seq(
+  "tools/lib/junit/junit-platform-console-standalone-1.7.0-all.jar",
+  "tools/lib/testing/SuperCSV-with_src-1.52.jar"
+).map(path => Attributed.blank(baseDirectory.value / path))
 
 Compile / javaSource := baseDirectory.value / "org.eevolution.warehouse" / "src" / "main" / "java" / "ui" / "zk"
 
@@ -97,6 +105,11 @@ Compile / unmanagedJars ++= (file(
 Compile / unmanagedJars ++= (file(
   sourceAdempiere + "/zkpackages"
 ) * "*.jar").classpath
+
+Compile / unmanagedClasspath :=
+  Attributed.blank(baseDirectory.value / "base" / "build") +: (Compile / unmanagedClasspath).value
+Test / unmanagedClasspath :=
+  Attributed.blank(baseDirectory.value / "base" / "build") +: (Test / unmanagedClasspath).value
 
 Test / testOptions += Tests.Argument(TestFrameworks.ScalaTest, "-oD")
 Test / logBuffered := false

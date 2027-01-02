@@ -46,7 +46,7 @@
        processes (ProcessBuilder.execute).
        Override with -Dscala.app.classes=/path/to/runtime/bin:/path/to/Adempiere.jar -->
   <property name="scala.app.classes"
-            value="${basedir}/../base/build:${basedir}/../extend/build:${basedir}/../org.adempiere.asset/build:${basedir}/../org.eevolution.manufacturing/build:${basedir}/../org.eevolution.distribution/build:${basedir}/../org.eevolution.warehouse/build:${basedir}/../org.eevolution.freight/build:${basedir}/../org.adempiere.production/build:${basedir}/../client/build:${basedir}/../JasperReports/build:${basedir}/../zkwebui/WEB-INF/classes:${basedir}/../lib/customization.jar:${basedir}/../lib/CCTools.jar:${basedir}/../lib/CSTools.jar"/>
+            value="${basedir}/../base/build:${basedir}/../extend/build:${basedir}/../org.adempiere.asset/build:${basedir}/../org.eevolution.manufacturing/build:${basedir}/../org.eevolution.distribution/build:${basedir}/../org.eevolution.warehouse/build:${basedir}/../org.eevolution.freight/build:${basedir}/../org.adempiere.production/build:${basedir}/../client/build:${basedir}/../JasperReports/build:${basedir}/../lib/customization.jar:${basedir}/../lib/CCTools.jar:${basedir}/../lib/CSTools.jar"/>
 
   <!-- Adempiere runtime properties for the test JVM. The scala-test target
        copies the committed template to this gitignored working file (Ini.saveProperties
@@ -115,6 +115,8 @@
 
   <path id="scala.app.path">
     <pathelement path="${scala.app.classes}"/>
+    <!-- Keep ZK classes available even when scala.app.classes is overridden. -->
+    <pathelement location="${basedir}/../zkwebui/WEB-INF/classes"/>
     <fileset dir="${basedir}/../tools/lib" includes="*.jar" erroronmissingdir="false">
       <exclude name="glassfish.jar"/>
     </fileset>

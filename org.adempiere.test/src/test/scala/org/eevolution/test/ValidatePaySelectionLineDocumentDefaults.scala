@@ -509,7 +509,7 @@ class ValidatePaySelectionLineDocumentDefaults
     schedule.setC_Invoice_ID(invoice.getC_Invoice_ID)
     schedule.setDueDate(new Timestamp(calendar.getTimeInMillis))
     schedule.setDiscountDate(invoice.getDateInvoiced)
-    schedule.setDueAmt(invoice.getGrandTotal)
+    schedule.setDueAmt(invoice.getGrandTotal())
     schedule.setDiscountAmt(BigDecimal.ZERO)
     schedule.saveEx(trxName)
     schedule.load(trxName)
@@ -658,7 +658,7 @@ class ValidatePaySelectionLineDocumentDefaults
         X_C_Invoice.PAYMENTRULE_DirectDeposit)
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -751,7 +751,7 @@ class ValidatePaySelectionLineDocumentDefaults
         use = X_C_BP_BankAccount.BPBANKACCTUSE_DirectDeposit)
       When("the pay selection line is linked to that invoice")
       val line = lineWithNoRule()
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -802,7 +802,7 @@ class ValidatePaySelectionLineDocumentDefaults
       assert(line.getPaymentRule == null,
         "the line payment rule must start empty so the copy is observable")
       When("the line is linked to that invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -902,7 +902,7 @@ class ValidatePaySelectionLineDocumentDefaults
         X_C_Invoice.PAYMENTRULE_DirectDeposit)
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val error = runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -983,7 +983,7 @@ class ValidatePaySelectionLineDocumentDefaults
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
       val line = lineWithNoRule()
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -1031,7 +1031,7 @@ class ValidatePaySelectionLineDocumentDefaults
       val schedule = newApPaySchedule(invoice)
       When("the line is linked to that invoice")
       val line = lineWithNoRule()
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))
@@ -1058,7 +1058,7 @@ class ValidatePaySelectionLineDocumentDefaults
         X_C_Invoice.PAYMENTRULE_DirectDeposit)
       val schedule = newApPaySchedule(invoice)
       When("two separate lines are linked to that same invoice")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val a = lineWithNoRule()
       val b = lineWithNoRule()
       runQuietly(a.setInvoice(invoice.getC_Invoice_ID,
@@ -1093,7 +1093,7 @@ class ValidatePaySelectionLineDocumentDefaults
       val line = lineWithNoRule()
       assert(line.getHR_Movement_ID == 0,
         "the line must not be a payroll line for this guard to mean anything")
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       runQuietly(
         line.setInvoice(invoice.getC_Invoice_ID, schedule.getC_InvoicePaySchedule_ID,
           false, openAmt, openAmt, BigDecimal.ZERO))

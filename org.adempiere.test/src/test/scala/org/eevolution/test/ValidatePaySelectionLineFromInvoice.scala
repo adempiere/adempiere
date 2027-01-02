@@ -223,7 +223,7 @@ class ValidatePaySelectionLineFromInvoice
     schedule.setC_Invoice_ID(invoice.getC_Invoice_ID)
     schedule.setDueDate(dueDate)
     schedule.setDiscountDate(invoice.getDateInvoiced)
-    schedule.setDueAmt(invoice.getGrandTotal)
+    schedule.setDueAmt(invoice.getGrandTotal())
     schedule.setDiscountAmt(BigDecimal.ZERO)
     schedule.saveEx(trxName)
     schedule.load(trxName)
@@ -422,7 +422,7 @@ class ValidatePaySelectionLineFromInvoice
       When("a pay selection line is created with the invoice rule and linked like PSCreateFromInvoice")
       val paySelection = new MPaySelection(Context, 0, trxName)
       val line = new MPaySelectionLine(paySelection, 10, invoice.getPaymentRule())
-      val openAmt = invoice.getGrandTotal
+      val openAmt = invoice.getGrandTotal()
       val payAmt = new BigDecimal("100.00")
       val discountAmt = BigDecimal.ZERO
       val error = runQuietly(
